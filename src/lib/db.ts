@@ -141,76 +141,94 @@ export function rowToEntry(row: Row): DayEntry {
   };
 }
 
-const UPSERT = `
-INSERT INTO jours (
-  date, lait_brousses, lait_fromages, lait_tomes,
-  nb_brousses, nb_fromages, nb_faisselles, nb_tomes,
-  vente_brousses, vente_fromages, vente_faisselles, vente_tomes,
-  conso_brousses, conso_fromages, conso_faisselles, conso_tomes,
-  perte_brousses, perte_fromages, perte_tomes, perte_lait,
-  deduire_pertes, note, created_at, updated_at
-) VALUES (
-  ?, ?, ?, ?,
-  ?, ?, ?, ?,
-  ?, ?, ?, ?,
-  ?, ?, ?, ?,
-  ?, ?, ?, ?,
-  ?, ?, ?, ?
-)
+/* Colonnes métier d'une journée, dans l'ordre des valeurs de `entryArgs`. */
+const DAY_COLUMNS = [
+  'lait_brousses',
+  'lait_fromages',
+  'lait_tomes',
+  'nb_brousses',
+  'nb_fromages',
+  'nb_faisselles',
+  'nb_tomes',
+  'vente_brousses',
+  'vente_fromages',
+  'vente_faisselles',
+  'vente_tomes',
+  'conso_brousses',
+  'conso_fromages',
+  'conso_faisselles',
+  'conso_tomes',
+  'perte_brousses',
+  'perte_fromages',
+  'perte_tomes',
+  'perte_lait',
+  'deduire_pertes',
+  'note',
+] as const;
+
+const DAY_INSERT = `INSERT INTO jours (date, ${DAY_COLUMNS.join(', ')}, created_at, updated_at)
+VALUES (?, ${DAY_COLUMNS.map(() => '?').join(', ')}, ?, ?)`;
+
+const UPSERT = `${DAY_INSERT}
 ON CONFLICT(date) DO UPDATE SET
-  lait_brousses = excluded.lait_brousses,
-  lait_fromages = excluded.lait_fromages,
-  lait_tomes = excluded.lait_tomes,
-  nb_brousses = excluded.nb_brousses,
-  nb_fromages = excluded.nb_fromages,
-  nb_faisselles = excluded.nb_faisselles,
-  nb_tomes = excluded.nb_tomes,
-  vente_brousses = excluded.vente_brousses,
-  vente_fromages = excluded.vente_fromages,
-  vente_faisselles = excluded.vente_faisselles,
-  vente_tomes = excluded.vente_tomes,
-  conso_brousses = excluded.conso_brousses,
-  conso_fromages = excluded.conso_fromages,
-  conso_faisselles = excluded.conso_faisselles,
-  conso_tomes = excluded.conso_tomes,
-  perte_brousses = excluded.perte_brousses,
-  perte_fromages = excluded.perte_fromages,
-  perte_tomes = excluded.perte_tomes,
-  perte_lait = excluded.perte_lait,
-  deduire_pertes = excluded.deduire_pertes,
-  note = excluded.note,
-  updated_at = excluded.updated_at
-`;
+  ${DAY_COLUMNS.map((column) => `${column} = excluded.${column}`).join(',\n  ')},
+  updated_at = excluded.updated_at`;
+
+/** Création seule : n'écrase jamais une journée enregistrée entre-temps par quelqu'un d'autre. */
+const INSERT_IF_ABSENT = `${DAY_INSERT}
+ON CONFLICT(date) DO NOTHING`;
+
+/** Mise à jour conditionnelle : seulement si la journée n'a pas changé depuis la lecture. */
+const UPDATE_IF_UNCHANGED = `UPDATE jours SET
+  ${DAY_COLUMNS.map((column) => `${column} = ?`).join(',\n  ')},
+  updated_at = ?
+WHERE date = ? AND updated_at = ?`;
+
+function entryArgs(e: DayEntry): Array<string | number> {
+  return [
+    e.laitBrousses,
+    e.laitFromages,
+    e.laitTomes,
+    e.nbBrousses,
+    e.nbFromages,
+    e.nbFaisselles,
+    e.nbTomes,
+    e.venteBrousses,
+    e.venteFromages,
+    e.venteFaisselles,
+    e.venteTomes,
+    e.consoBrousses,
+    e.consoFromages,
+    e.consoFaisselles,
+    e.consoTomes,
+    e.perteBrousses,
+    e.perteFromages,
+    e.perteTomes,
+    e.perteLait,
+    e.deduirePertes ? 1 : 0,
+    e.note ?? '',
+  ];
+}
 
 export function entryStatement(e: DayEntry, now = new Date().toISOString()): InStatement {
+  return { sql: UPSERT, args: [e.date, ...entryArgs(e), now, now] };
+}
+
+export function insertIfAbsentStatement(
+  e: DayEntry,
+  now = new Date().toISOString(),
+): InStatement {
+  return { sql: INSERT_IF_ABSENT, args: [e.date, ...entryArgs(e), now, now] };
+}
+
+export function updateIfUnchangedStatement(
+  e: DayEntry,
+  expectedUpdatedAt: string,
+  now = new Date().toISOString(),
+): InStatement {
   return {
-    sql: UPSERT,
-    args: [
-      e.date,
-      e.laitBrousses,
-      e.laitFromages,
-      e.laitTomes,
-      e.nbBrousses,
-      e.nbFromages,
-      e.nbFaisselles,
-      e.nbTomes,
-      e.venteBrousses,
-      e.venteFromages,
-      e.venteFaisselles,
-      e.venteTomes,
-      e.consoBrousses,
-      e.consoFromages,
-      e.consoFaisselles,
-      e.consoTomes,
-      e.perteBrousses,
-      e.perteFromages,
-      e.perteTomes,
-      e.perteLait,
-      e.deduirePertes ? 1 : 0,
-      e.note ?? '',
-      now,
-      now,
-    ],
+    sql: UPDATE_IF_UNCHANGED,
+    args: [...entryArgs(e), now, e.date, expectedUpdatedAt],
   };
 }
 

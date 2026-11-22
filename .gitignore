@@ -2,6 +2,10 @@ node_modules
 .next
 .env*
 !.env.example
+.token-github
+.token-github*
+.token-vercel
+.token-*
 data/*.db
 data/*.db-wal
 data/*.db-shm

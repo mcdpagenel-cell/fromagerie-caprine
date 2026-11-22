@@ -2,7 +2,7 @@
 
 > Fiche de synthèse : ce que fait l'application, comment elle est construite, où elle
 > tourne, et ce qu'il faut savoir pour l'exploiter au quotidien.
-> Mise à jour : 20 novembre 2026.
+> Mise à jour : 22 novembre 2026.
 
 ## 1. En une phrase
 
@@ -31,6 +31,9 @@ pensés pour le mobile :
 
 - **Enregistrement automatique** 900 ms après la dernière frappe, `Ctrl/Cmd + S`,
   avertissement avant de quitter une page non enregistrée.
+- **Conflit de saisie** : si la journée a été modifiée entre-temps par un autre
+  utilisateur, l'enregistrement est refusé et un bandeau propose de **recharger la
+  version en ligne** ou de **conserver ses propres valeurs**.
 - **Stock après la journée** affiché en direct, alerte rouge si négatif.
 - **Bouton « Effacer la journée »** pour repartir de zéro sur une date.
 
@@ -164,11 +167,13 @@ node --env-file=.env.local scripts/reset-db.mjs --distant
 
 ## 6. Points de vigilance
 
-1. **Une journée = une personne à la fois.** Le formulaire du jour enregistre la journée
-   entière en un bloc : si deux personnes modifient la *même date* simultanément, le
-   dernier enregistrement écrase les valeurs de l'autre, sans alerte. Les **ventes de
-   caisse**, elles, sont des lignes indépendantes : plusieurs personnes peuvent encaisser
-   en parallèle sans risque.
+1. **Deux personnes sur la même date.** Le formulaire du jour enregistre la journée
+   entière en un bloc. L'enregistrement est protégé par une version (`updated_at`) : le
+   serveur refuse d'écraser une modification plus récente. L'utilisateur voit alors un
+   bandeau « Cette journée a été modifiée par quelqu'un d'autre » et choisit de
+   **recharger la version en ligne** ou de **garder ses valeurs**. Aucune perte
+   silencieuse. Les **ventes de caisse**, elles, sont des lignes indépendantes : plusieurs
+   personnes peuvent encaisser en parallèle sans risque.
 2. **Pas d'actualisation temps réel.** Les chiffres des autres apparaissent à la
    navigation ou au rechargement de la page (pas de WebSocket).
 3. **Mot de passe partagé**, pas de comptes individuels : suffisant pour une petite
@@ -182,7 +187,7 @@ node --env-file=.env.local scripts/reset-db.mjs --distant
 
 - Fonctionnalités livrées et en production : saisie journalière, vues mois/année,
   exports Excel, sauvegarde/restauration v3, historique avec modification/suppression,
-  suivi des ventes Espèces / Carte.
+  suivi des ventes Espèces / Carte, détection de conflit à l'enregistrement d'une journée.
 - Dernier commit : `da4b67e` (documentation du plan de secours).
 - Base Turso de production : **vide** (0 journée, 0 vente, 7 réglages conservés) —
   prête pour les vraies saisies après la phase de test.
@@ -190,8 +195,8 @@ node --env-file=.env.local scripts/reset-db.mjs --distant
 
 ## 8. Pistes d'évolution possibles
 
-- Détection de conflit à l'enregistrement d'une journée (`updated_at` déjà stocké) :
-  prévenir avant d'écraser une modification concurrente.
+- Verrou indicatif « untel est en train de modifier cette journée » (temps réel), pour
+  compléter la détection de conflit déjà en place.
 - Comptes utilisateurs et journal des modifications (qui a saisi quoi).
 - Actualisation automatique des vues (polling léger ou revalidation).
 - Tableau de bord d'accueil avec les chiffres du jour et les recettes en cours.

@@ -8,12 +8,14 @@ import {
   dbPath,
   entryStatement,
   getDb,
+  insertIfAbsentStatement,
   isRemoteDatabase,
   readSettings,
   rowToEntry,
   rowToSale,
   saleInsertStatement,
   saleUpdateStatement,
+  updateIfUnchangedStatement,
 } from './db';
 import { DEMO_OPENING_STOCK, demoStartISO, generateDemoDays } from './seed';
 import {
@@ -214,16 +216,64 @@ export function sanitizeEntry(date: string, input: Partial<DayEntry>): DayEntry 
   return out;
 }
 
-export async function saveDay(date: string, input: Partial<DayEntry>): Promise<DayEntry> {
+export type SaveDayResult =
+  | { ok: true; entry: DayEntry }
+  | { ok: false; conflict: true; entry: DayEntry | null };
+
+/**
+ * Enregistre une journée.
+ *
+ * `expectedUpdatedAt` est la version chargée par l'utilisateur :
+ * - `null` : journée considérée comme neuve, l'écriture échoue si elle existe déjà ;
+ * - une date : l'écriture échoue si la journée a changé entre-temps.
+ * En cas de conflit, la version actuellement en base est renvoyée (ou `null` si supprimée).
+ */
+export async function saveDay(
+  date: string,
+  input: Partial<DayEntry>,
+  expectedUpdatedAt: string | null = null,
+): Promise<SaveDayResult> {
   const db = await getDb();
   const entry = sanitizeEntry(date, input);
-  await db.execute(entryStatement(entry));
-  return entry;
+  const now = new Date().toISOString();
+
+  const result = expectedUpdatedAt
+    ? await db.execute(updateIfUnchangedStatement(entry, expectedUpdatedAt, now))
+    : await db.execute(insertIfAbsentStatement(entry, now));
+
+  if (result.rowsAffected > 0) {
+    return { ok: true, entry: { ...entry, updatedAt: now } };
+  }
+
+  return { ok: false, conflict: true, entry: await getDay(date) };
 }
 
-export async function deleteDay(date: string): Promise<void> {
+export type DeleteDayResult =
+  | { ok: true }
+  | { ok: false; conflict: true; entry: DayEntry | null };
+
+export async function deleteDay(
+  date: string,
+  expectedUpdatedAt: string | null = null,
+): Promise<DeleteDayResult> {
   const db = await getDb();
-  await db.execute({ sql: 'DELETE FROM jours WHERE date = ?', args: [date] });
+
+  if (!expectedUpdatedAt) {
+    // Appel sans version (ex. ancien client) : comportement historique.
+    await db.execute({ sql: 'DELETE FROM jours WHERE date = ?', args: [date] });
+    return { ok: true };
+  }
+
+  const result = await db.execute({
+    sql: 'DELETE FROM jours WHERE date = ? AND updated_at = ?',
+    args: [date, expectedUpdatedAt],
+  });
+  if (result.rowsAffected > 0) return { ok: true };
+
+  const current = await getDay(date);
+  // Déjà supprimée par quelqu'un d'autre : le résultat attendu est atteint.
+  if (!current) return { ok: true };
+  return { ok: false, conflict: true, entry: current };
 }
 
 export async function isSaved(date: string): Promise<boolean> {

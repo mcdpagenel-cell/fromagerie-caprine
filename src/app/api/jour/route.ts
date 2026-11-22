@@ -14,8 +14,27 @@ export async function POST(request: Request) {
     if (!DATE_RE.test(date)) {
       return NextResponse.json({ ok: false, error: 'Date invalide.' }, { status: 400 });
     }
-    const entry = await saveDay(date, body);
-    return NextResponse.json({ ok: true, entry });
+    const expectedUpdatedAt =
+      typeof body.expectedUpdatedAt === 'string' && body.expectedUpdatedAt.length > 0
+        ? body.expectedUpdatedAt
+        : null;
+    const result = await saveDay(date, body, expectedUpdatedAt);
+
+    if (!result.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          conflict: true,
+          error: result.entry
+            ? 'Cette journée a été modifiée par un autre utilisateur.'
+            : 'Cette journée a été supprimée par un autre utilisateur.',
+          entry: result.entry,
+        },
+        { status: 409 },
+      );
+    }
+
+    return NextResponse.json({ ok: true, entry: result.entry });
   } catch (err) {
     console.error('POST /api/jour', err);
     return NextResponse.json({ ok: false, error: 'Enregistrement impossible.' }, { status: 500 });
@@ -28,7 +47,21 @@ export async function DELETE(request: Request) {
   if (!DATE_RE.test(date)) {
     return NextResponse.json({ ok: false, error: 'Date invalide.' }, { status: 400 });
   }
-  await deleteDay(date);
+  const expectedUpdatedAt = searchParams.get('updatedAt');
+  const result = await deleteDay(date, expectedUpdatedAt || null);
+
+  if (!result.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        conflict: true,
+        error: 'Cette journée a été modifiée par un autre utilisateur.',
+        entry: result.entry,
+      },
+      { status: 409 },
+    );
+  }
+
   return NextResponse.json({ ok: true });
 }
 

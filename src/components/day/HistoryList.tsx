@@ -25,7 +25,7 @@ export function HistoryList({ entries }: { entries: DayEntry[] }) {
   const router = useRouter();
   const [busyDate, setBusyDate] = useState<string | null>(null);
 
-  const remove = async (date: string) => {
+  const remove = async (entry: DayEntry) => {
     if (
       !window.confirm(
         'Êtes-vous sûr de vouloir supprimer cette saisie ? Cette action est définitive.',
@@ -33,9 +33,19 @@ export function HistoryList({ entries }: { entries: DayEntry[] }) {
     ) {
       return;
     }
-    setBusyDate(date);
+    setBusyDate(entry.date);
     try {
-      const res = await fetch(`/api/jour?date=${date}`, { method: 'DELETE' });
+      const version = entry.updatedAt
+        ? `&updatedAt=${encodeURIComponent(entry.updatedAt)}`
+        : '';
+      const res = await fetch(`/api/jour?date=${entry.date}${version}`, { method: 'DELETE' });
+      if (res.status === 409) {
+        window.alert(
+          'Cette saisie a été modifiée entre-temps. La liste va être actualisée : vérifiez la journée avant de la supprimer.',
+        );
+        router.refresh();
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       router.refresh();
     } catch (err) {
@@ -108,7 +118,7 @@ export function HistoryList({ entries }: { entries: DayEntry[] }) {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void remove(e.date)}
+                onClick={() => void remove(e)}
                 className="btn-ghost h-9 px-2.5 text-[12px] font-semibold text-danger/80 hover:bg-danger-soft hover:text-danger"
                 aria-label={`Supprimer la saisie du ${e.date}`}
               >

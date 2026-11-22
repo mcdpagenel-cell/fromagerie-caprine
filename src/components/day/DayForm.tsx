@@ -27,6 +27,12 @@ function qty(n: number): string {
   return fmtNumber(n, Number.isInteger(n) ? 0 : 1);
 }
 
+function timeLabel(iso?: string): string {
+  return iso
+    ? new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    : '';
+}
+
 function signed(n: number): string {
   if (Math.abs(n) < 0.001) return '0';
   const v = qty(Math.abs(n));
@@ -91,18 +97,17 @@ export function DayForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(
-    initialSaved
-      ? updatedAt
-        ? new Date(updatedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-        : ''
-      : null,
+    initialSaved ? (updatedAt ? timeLabel(updatedAt) : '') : null,
   );
   const [toast, setToast] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<{ entry: DayEntry | null } | null>(null);
 
   const entryRef = useRef(entry);
   const savingRef = useRef(false);
   const lastSavedRef = useRef<string>(initialSaved ? JSON.stringify(initialEntry) : '');
   const dirtyRef = useRef(false);
+  const versionRef = useRef<string | null>(updatedAt ?? null);
+  const conflictRef = useRef(false);
 
   useEffect(() => {
     entryRef.current = entry;
@@ -111,6 +116,10 @@ export function DayForm({
   useEffect(() => {
     dirtyRef.current = dirty;
   }, [dirty]);
+
+  useEffect(() => {
+    conflictRef.current = conflict !== null;
+  }, [conflict]);
 
   const set = useCallback((patch: Partial<DayEntry>) => {
     setEntry((prev) => ({ ...prev, ...patch }));
@@ -123,8 +132,9 @@ export function DayForm({
     [set],
   );
 
-  const save = useCallback(async (): Promise<boolean> => {
+  const save = useCallback(async (force = false): Promise<boolean> => {
     if (savingRef.current) return false;
+    if (conflictRef.current && !force) return false;
     savingRef.current = true;
     setSaving(true);
     let ok = false;
@@ -136,11 +146,23 @@ export function DayForm({
         const res = await fetch('/api/jour', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: json,
+          body: JSON.stringify({ ...payload, expectedUpdatedAt: versionRef.current }),
         });
+
+        if (res.status === 409) {
+          const data = (await res.json().catch(() => null)) as { entry?: DayEntry | null } | null;
+          conflictRef.current = true;
+          setConflict({ entry: data?.entry ?? null });
+          setError(null);
+          return false;
+        }
+
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        const data = (await res.json().catch(() => null)) as { entry?: DayEntry } | null;
+        if (data?.entry?.updatedAt) versionRef.current = data.entry.updatedAt;
         lastSavedRef.current = json;
-        setSavedAt(new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
+        setSavedAt(timeLabel(new Date().toISOString()));
         if (JSON.stringify(entryRef.current) === json) break;
       }
       if (JSON.stringify(entryRef.current) === lastSavedRef.current) {
@@ -160,12 +182,12 @@ export function DayForm({
 
   // Enregistrement automatique (900 ms après la dernière frappe)
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || conflict) return;
     const timer = setTimeout(() => {
       void save();
     }, 900);
     return () => clearTimeout(timer);
-  }, [dirty, entry, save]);
+  }, [dirty, entry, save, conflict]);
 
   // Ctrl/Cmd + S
   useEffect(() => {
@@ -225,20 +247,72 @@ export function DayForm({
             ? `Enregistré${savedAt ? ` à ${savedAt}` : ''}`
             : 'Aucune saisie pour cette journée';
 
+  const emptyEntry = useCallback((): DayEntry => {
+    const reset: DayEntry = { ...initialEntry, deduirePertes: true, note: '' };
+    const asRecord = reset as unknown as Record<string, unknown>;
+    for (const k of Object.keys(reset)) {
+      if (k === 'date' || k === 'deduirePertes' || k === 'note' || k === 'updatedAt') continue;
+      asRecord[k] = 0;
+    }
+    delete reset.updatedAt;
+    return reset;
+  }, [initialEntry]);
+
+  const resetToEmpty = useCallback(() => {
+    const reset = emptyEntry();
+    entryRef.current = reset;
+    setEntry(reset);
+    versionRef.current = null;
+    lastSavedRef.current = '';
+    setDirty(false);
+    setSavedAt(null);
+  }, [emptyEntry]);
+
+  const reloadServerVersion = () => {
+    if (!conflict) return;
+    const serverEntry = conflict.entry;
+    conflictRef.current = false;
+    setConflict(null);
+    setError(null);
+
+    if (serverEntry) {
+      entryRef.current = serverEntry;
+      setEntry(serverEntry);
+      versionRef.current = serverEntry.updatedAt ?? null;
+      lastSavedRef.current = JSON.stringify(serverEntry);
+      setDirty(false);
+      setSavedAt(serverEntry.updatedAt ? timeLabel(serverEntry.updatedAt) : null);
+      setToast('Version en ligne rechargée');
+    } else {
+      resetToEmpty();
+      setToast('Journée supprimée : formulaire vidé');
+    }
+    router.refresh();
+  };
+
+  const keepMine = () => {
+    const serverEntry = conflict?.entry ?? null;
+    versionRef.current = serverEntry?.updatedAt ?? null;
+    conflictRef.current = false;
+    setConflict(null);
+    setError(null);
+    void save(true).then((ok) => {
+      if (ok) setToast('Journée enregistrée');
+    });
+  };
+
   const deleteDay = async () => {
     if (!window.confirm('Effacer toute la saisie de cette journée ? Cette action est définitive.')) return;
-    const res = await fetch(`/api/jour?date=${date}`, { method: 'DELETE' });
+    const query = versionRef.current
+      ? `&updatedAt=${encodeURIComponent(versionRef.current)}`
+      : '';
+    const res = await fetch(`/api/jour?date=${date}${query}`, { method: 'DELETE' });
+    if (res.status === 409) {
+      setError('Cette journée a été modifiée entre-temps. Rechargez la page avant de l’effacer.');
+      return;
+    }
     if (res.ok) {
-      const reset: DayEntry = { ...initialEntry, deduirePertes: true, note: '' };
-      const asRecord = reset as unknown as Record<string, unknown>;
-      for (const k of Object.keys(reset)) {
-        if (k === 'date' || k === 'deduirePertes' || k === 'note' || k === 'updatedAt') continue;
-        asRecord[k] = 0;
-      }
-      setEntry(reset);
-      setDirty(false);
-      setSavedAt(null);
-      lastSavedRef.current = '';
+      resetToEmpty();
       setToast('Saisie effacée');
       router.refresh();
     }
@@ -521,6 +595,42 @@ export function DayForm({
         </div>
       </details>
 
+      {conflict ? (
+        <section className="card border-danger/40 bg-danger-soft/50 p-3.5" role="alert">
+          <div className="flex items-start gap-2.5">
+            <IconAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[12.5px] font-bold text-danger">
+                {conflict.entry
+                  ? 'Cette journée a été modifiée par quelqu’un d’autre'
+                  : 'Cette journée a été supprimée par quelqu’un d’autre'}
+              </p>
+              <p className="mt-0.5 text-[11.5px] leading-snug text-ink-soft">
+                {conflict.entry
+                  ? `Dernière version en ligne à ${timeLabel(conflict.entry.updatedAt)}. Vos modifications ne sont pas enregistrées : choisissez la version à conserver.`
+                  : 'Vos modifications ne sont pas enregistrées : recréez la journée avec vos valeurs ou rechargez la version en ligne.'}
+              </p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={reloadServerVersion}
+                  className="btn-primary h-9 px-3 text-[12px]"
+                >
+                  Recharger la version en ligne
+                </button>
+                <button
+                  type="button"
+                  onClick={keepMine}
+                  className="btn-ghost h-9 px-3 text-[12px]"
+                >
+                  {conflict.entry ? 'Garder mes valeurs' : 'Recréer avec mes valeurs'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
       {/* Barre d'enregistrement */}
       <div className="sticky bottom-[74px] z-20 lg:bottom-4">
         <div
@@ -559,7 +669,7 @@ export function DayForm({
                 if (ok) setToast('Journée enregistrée');
               });
             }}
-            disabled={saving}
+            disabled={saving || !!conflict}
             className="btn-primary h-11 shrink-0 px-4 text-[13px]"
           >
             <IconSave className="h-4 w-4" />
