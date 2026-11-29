@@ -19,8 +19,6 @@ type Props = {
   /** Delta stock dû aux ventes/consos enregistrées dans l'onglet Ventes (négatif). */
   salesStockDelta: Stock;
   isFuture: boolean;
-  /** Num?ro de lot par d?faut configur? dans R?glages. */
-  defaultNumeroLot?: string;
 };
 
 type Status = 'clean' | 'dirty' | 'saving' | 'error';
@@ -143,7 +141,6 @@ export function DayForm({
   stockBefore,
   salesStockDelta,
   isFuture,
-  defaultNumeroLot,
 }: Props) {
   const router = useRouter();
   const [entry, setEntry] = useState<DayEntry>(initialEntry);
@@ -311,7 +308,7 @@ export function DayForm({
       ...initialEntry,
       deduirePertes: true,
       note: '',
-      numeroLot: defaultNumeroLot?.trim() || defaultLotForDate(),
+      numeroLot: defaultLotForDate(),
     };
     const asRecord = reset as unknown as Record<string, unknown>;
     for (const k of Object.keys(reset)) {
@@ -320,7 +317,7 @@ export function DayForm({
     }
     delete reset.updatedAt;
     return reset;
-  }, [initialEntry, defaultLotForDate, defaultNumeroLot]);
+  }, [initialEntry, defaultLotForDate]);
 
   const resetToEmpty = useCallback(() => {
     const reset = emptyEntry();

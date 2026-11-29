@@ -75,7 +75,6 @@ export type Settings = {
   openingDate: string; // ISO — stock de départ avant cette date
   openingStock: Stock;
   prixStandard: PriceGrid;
-  numeroLot: string; // défaut JJ/MM/AAAA, modifiable
   siret: string;
   adresse: string;
   tvaMention: string;

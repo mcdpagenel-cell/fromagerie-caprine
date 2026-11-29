@@ -44,7 +44,7 @@ export default async function JourPage({ params }: { params: Promise<Params> }) 
   const entry = {
     ...base,
     // Traçabilité: par défaut le lot correspond à la journée saisie, pas au lot du jour courant.
-    numeroLot: base.numeroLot || settings.numeroLot || defaultLotNumber(iso),
+    numeroLot: base.numeroLot || defaultLotNumber(iso),
   };
   const salesStockDelta = {
     brousses: -daySales.reduce((a, s) => a + s.venteBrousses + s.consoBrousses, 0),
@@ -81,7 +81,6 @@ export default async function JourPage({ params }: { params: Promise<Params> }) 
         stockBefore={computed.stockBefore}
         salesStockDelta={salesStockDelta}
         isFuture={iso > today}
-        defaultNumeroLot={settings.numeroLot}
       />
     </div>
   );

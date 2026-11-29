@@ -30,7 +30,6 @@ export async function POST(request: Request) {
         body.prixStandard && typeof body.prixStandard === 'object'
           ? (body.prixStandard as Record<string, number>)
           : undefined,
-      numeroLot: typeof body.numeroLot === 'string' ? body.numeroLot : undefined,
       siret: typeof body.siret === 'string' ? body.siret : undefined,
       adresse: typeof body.adresse === 'string' ? body.adresse : undefined,
       tvaMention: typeof body.tvaMention === 'string' ? body.tvaMention : undefined,

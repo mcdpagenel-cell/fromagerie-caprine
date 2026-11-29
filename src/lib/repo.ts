@@ -91,7 +91,6 @@ export type SettingsInput = {
   openingDate?: string;
   openingStock?: Partial<Stock>;
   prixStandard?: Partial<PriceGrid>;
-  numeroLot?: string;
   siret?: string;
   adresse?: string;
   tvaMention?: string;
@@ -121,10 +120,7 @@ export async function saveSettings(input: SettingsInput): Promise<Settings> {
     faisselles: clampPrice(input.prixStandard?.faisselles ?? current.prixStandard.faisselles),
     tomes: clampPrice(input.prixStandard?.tomes ?? current.prixStandard.tomes),
   };
-  const numeroLot =
-    typeof input.numeroLot === 'string' && input.numeroLot.trim()
-      ? input.numeroLot.trim().slice(0, 40)
-      : current.numeroLot;
+  // numero_lot: réglage global supprimé, le lot est saisi par journée.
 
   const statements: InStatement[] = [];
   if (typeof input.farmName === 'string' && input.farmName.trim()) {
@@ -146,7 +142,6 @@ export async function saveSettings(input: SettingsInput): Promise<Settings> {
   statements.push(setting('prix_fromage', String(prixStandard.fromages)));
   statements.push(setting('prix_faisselle', String(prixStandard.faisselles)));
   statements.push(setting('prix_tome', String(prixStandard.tomes)));
-  statements.push(setting('numero_lot', numeroLot));
   statements.push(...openingStatements(openingDate, stock));
   await db.batch(statements, 'write');
   return readSettings(db);
@@ -1156,10 +1151,7 @@ export async function restorePayload(input: unknown): Promise<RestoreResult> {
     faisselles: clampPrice(inputSettings.prixStandard?.faisselles ?? current.prixStandard.faisselles),
     tomes: clampPrice(inputSettings.prixStandard?.tomes ?? current.prixStandard.tomes),
   };
-  const numeroLot =
-    typeof inputSettings.numeroLot === 'string' && inputSettings.numeroLot.trim()
-      ? inputSettings.numeroLot.trim().slice(0, 40)
-      : current.numeroLot || defaultLotNumber(openingDate);
+
   const farmName =
     typeof inputSettings.farmName === 'string' && inputSettings.farmName.trim()
       ? inputSettings.farmName.trim().slice(0, 80)
@@ -1195,7 +1187,6 @@ export async function restorePayload(input: unknown): Promise<RestoreResult> {
     setting('prix_fromage', String(prixStandard.fromages)),
     setting('prix_faisselle', String(prixStandard.faisselles)),
     setting('prix_tome', String(prixStandard.tomes)),
-    setting('numero_lot', numeroLot),
     ...openingStatements(openingDate, stock),
   ];
   if (hasSales) statements.push({ sql: 'DELETE FROM ventes' });
@@ -1250,7 +1241,7 @@ export async function restorePayload(input: unknown): Promise<RestoreResult> {
     days: entries.size,
     sales: sales.length,
     inventories: inventories.length,
-    settings: { farmName, tagline, openingDate, openingStock: stock, prixStandard, numeroLot, siret, adresse, tvaMention },
+    settings: { farmName, tagline, openingDate, openingStock: stock, prixStandard, siret, adresse, tvaMention },
   };
 }
 

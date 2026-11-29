@@ -21,11 +21,6 @@ export function SettingsForm({ settings }: { settings: Settings }) {
   const [openingDate, setOpeningDate] = useState(settings.openingDate);
   const [stock, setStock] = useState(settings.openingStock);
   const [prixStandard, setPrixStandard] = useState<PriceGrid>(settings.prixStandard);
-  const todayLot = (() => {
-    const iso = new Date().toISOString().slice(0, 10);
-    return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
-  })();
-  const [numeroLot, setNumeroLot] = useState(settings.numeroLot || todayLot);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +32,7 @@ export function SettingsForm({ settings }: { settings: Settings }) {
       const res = await fetch('/api/parametres', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ farmName, tagline, siret, adresse, tvaMention, openingDate, openingStock: stock, prixStandard, numeroLot }),
+        body: JSON.stringify({ farmName, tagline, siret, adresse, tvaMention, openingDate, openingStock: stock, prixStandard }),
       });
       const data = (await res.json()) as { ok: boolean; error?: string };
       if (!res.ok || !data.ok) throw new Error(data.error ?? 'Erreur');
@@ -90,22 +85,6 @@ export function SettingsForm({ settings }: { settings: Settings }) {
           <NumberField label="Fromage" unit="€" step={0.1} decimals={2} value={prixStandard.fromages} onChange={(v) => setPrixStandard((s) => ({ ...s, fromages: v }))} />
           <NumberField label="Faisselle" unit="€" step={0.1} decimals={2} value={prixStandard.faisselles} onChange={(v) => setPrixStandard((s) => ({ ...s, faisselles: v }))} />
           <NumberField label="Tome" unit="€" step={0.1} decimals={2} value={prixStandard.tomes} onChange={(v) => setPrixStandard((s) => ({ ...s, tomes: v }))} />
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-line/80 bg-cream/50 p-3.5">
-        <h3 className="text-[13px] font-bold text-ink">Traçabilité / numéro de lot</h3>
-        <p className="mt-0.5 text-[11.5px] leading-relaxed text-ink-soft">
-          Numéro de lot proposé par défaut lors de la saisie d'une journée. Il est prérempli avec la date du jour et peut être modifié.
-        </p>
-        <div className="mt-3 flex flex-wrap items-end gap-2">
-          <div className="max-w-xs flex-1">
-            <label htmlFor="numeroLot" className="field-label">Numéro de lot par défaut</label>
-            <input id="numeroLot" value={numeroLot} onChange={(e) => setNumeroLot(e.target.value)} className={inputClass} placeholder="JJ/MM/AAAA" />
-          </div>
-          <button type="button" onClick={() => setNumeroLot(todayLot)} className="btn-secondary h-11 px-3 text-[12px]">
-            Date du jour
-          </button>
         </div>
       </div>
 
