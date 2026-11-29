@@ -176,6 +176,7 @@ export function SaleForm({ defaultDate, initial, clientsPros, prixStandard, onDo
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; sale?: SaleEntry } | null;
       if (!res.ok || !data?.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
+      setError(null);
       setToast(initial ? 'Vente modifiée' : 'Vente enregistrée');
       onDone?.();
       router.refresh();
@@ -183,7 +184,13 @@ export function SaleForm({ defaultDate, initial, clientsPros, prixStandard, onDo
         if (clientType === 'pro' && data?.sale && window.confirm('Vente enregistrée. Éditer/imprimer la facture maintenant ?')) {
           window.open(`/pros?facture=${data.sale.id}`, '_blank', 'noopener,noreferrer');
         }
-        setLines([]); setMontant(0); setMontantTouched(false); setNote(''); setMoyen('especes'); setClientType('particulier'); setClientProId('');
+        setLines([makeLine('vente', 'fromages', prixStandard, '', 1)]);
+        setMontant(0);
+        setMontantTouched(false);
+        setNote('');
+        setMoyen('especes');
+        setClientType('particulier');
+        setClientProId('');
       }
     } catch (err) {
       console.error(err);
