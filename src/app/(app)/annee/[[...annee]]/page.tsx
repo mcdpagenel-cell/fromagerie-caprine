@@ -4,8 +4,8 @@ import { notFound } from 'next/navigation';
 
 import { BarChart } from '@/components/charts';
 import { YearNav } from '@/components/period-nav';
-import { ExportLink, Kpi, PageHeader, RepartitionBar, SectionCard, StockPills } from '@/components/ui';
-import { IconAlert, IconSheet } from '@/components/icons';
+import { Kpi, PageHeader, RepartitionBar, SectionCard, StockPills } from '@/components/ui';
+import { IconAlert } from '@/components/icons';
 import { aggregateSales, getSalesInRange, getYearData } from '@/lib/repo';
 import { PRODUCTS, PRODUCT_LABELS } from '@/lib/types';
 import { pct } from '@/lib/calc';
@@ -25,7 +25,7 @@ function resolveYear(segments?: string[]): number | null {
   const raw = segments?.[0] ?? todayISO().slice(0, 4);
   if (!/^\d{4}$/.test(raw)) return null;
   const year = Number(raw);
-  return year >= 2000 && year <= 2100 ? year : null;
+  return year >= 2000 ? year : null;
 }
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
@@ -74,11 +74,7 @@ export default async function AnneePage({ params }: { params: Promise<Params> })
         eyebrow="Synthèse annuelle"
         title={`Année ${year}`}
         subtitle={`${t.joursSaisis} jours saisis · ${fmtNumber(t.laitTotal, 1)} L de lait transformé`}
-        actions={
-          <ExportLink href={`/api/export/annee?annee=${year}`} variant="primary">
-            <IconSheet className="h-4 w-4" /> Classeur annuel
-          </ExportLink>
-        }
+        actions={undefined}
       />
 
       <YearNav year={year} />
@@ -297,8 +293,7 @@ export default async function AnneePage({ params }: { params: Promise<Params> })
       </SectionCard>
 
       <p className="px-1 text-[10.5px] text-ink-soft/80">
-        Export annuel : 12 onglets mensuels + onglet TOTAL (synthèse et rapports en %) + onglet
-        PERTES (suivi journalier et annuel). Les formules Excel restent dynamiques.
+        Synthèse annuelle : récapitulatif mensuel, répartition production/ventes, pertes et stocks.
       </p>
     </div>
   );

@@ -1,16 +1,25 @@
-node_modules
-.next
-.env*
-!.env.example
-.token-github
-.token-github*
-.token-vercel
-.token-*
+# Dépendances / build
+node_modules/
+.next/
+out/
+dist/
+
+# Données locales / SQLite
 data/*.db
-data/*.db-wal
 data/*.db-shm
-data/backups
-*.tsbuildinfo
-next-env.d.ts
+data/*.db-wal
+data/*.sqlite
+data/*.sqlite3
+
+# Secrets / environnement
+.env
+.env.*
+!.env.example
+
+# OS / logs / outils
 .DS_Store
-.vercel
+Thumbs.db
+npm-debug.log*
+*.log
+*.tsbuildinfo
+.vercel/

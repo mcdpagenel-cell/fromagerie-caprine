@@ -1,3 +1,4 @@
+import { apiAuthErrorResponse, requireApiAuth } from '@/lib/auth';
 import { backupFilename, backupJson, restorePayload } from '@/lib/repo';
 
 export const runtime = 'nodejs';
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET() {
   try {
+    await requireApiAuth();
     const json = await backupJson();
     return new Response(json, {
       headers: {
@@ -17,6 +19,8 @@ export async function GET() {
       },
     });
   } catch (err) {
+    const authError = apiAuthErrorResponse(err);
+    if (authError) return authError;
     console.error('Sauvegarde', err);
     return new Response('Sauvegarde impossible.', { status: 500 });
   }
@@ -24,10 +28,11 @@ export async function GET() {
 
 /**
  * Restauration : remplace toutes les données par le contenu d'un fichier JSON
- * exporté depuis l'application (version 1 ou 2).
+ * exporté depuis l'application (versions 1 à 6).
  */
 export async function POST(request: Request) {
   try {
+    await requireApiAuth();
     const form = await request.formData();
     const file = form.get('fichier');
     if (!(file instanceof File)) {
@@ -49,8 +54,10 @@ export async function POST(request: Request) {
     }
 
     const result = await restorePayload(parsed);
-    return Response.json({ ok: true, days: result.days, sales: result.sales });
+    return Response.json({ ok: true, days: result.days, sales: result.sales, inventories: result.inventories });
   } catch (err) {
+    const authError = apiAuthErrorResponse(err);
+    if (authError) return authError;
     console.error('Restauration', err);
     const message = err instanceof Error ? err.message : 'Restauration impossible.';
     return Response.json({ ok: false, error: message }, { status: 400 });

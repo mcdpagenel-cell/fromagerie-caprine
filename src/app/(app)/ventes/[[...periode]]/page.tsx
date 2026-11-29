@@ -7,7 +7,7 @@ import { SaleForm } from '@/components/ventes/SaleForm';
 import { SalesList } from '@/components/ventes/SalesList';
 import { VentesDayNav, VentesMonthNav, VentesYearNav } from '@/components/ventes/VentesNav';
 import { Kpi, PageHeader, SectionCard } from '@/components/ui';
-import { aggregateSales, getSalesInRange, getSettings } from '@/lib/repo';
+import { aggregateSales, getPiecesSoldInRange, getSalesInRange, getSettings, listClientsPros } from '@/lib/repo';
 import type { Periode } from '@/lib/ventes';
 import { resolvePeriode } from '@/lib/ventes';
 import type { SaleEntry } from '@/lib/types';
@@ -93,13 +93,15 @@ export default async function VentesPage({ params }: { params: Promise<Params> }
   const p = resolvePeriode(periode);
   if (!p) notFound();
 
-  const settings = await getSettings();
+  const [settings, clientsPros] = await Promise.all([getSettings(), listClientsPros()]);
 
   /* ---------------- Vue JOUR : caisse du jour ---------------- */
   if (p.kind === 'jour') {
     const date = p.date;
     const sales = await getSalesInRange(date, date);
     const t = aggregateSales(sales);
+    const ventePieces = sales.reduce((a, s) => a + s.venteBrousses + s.venteFromages + s.venteFaisselles + s.venteTomes, 0);
+    const donPieces = sales.reduce((a, s) => a + s.consoBrousses + s.consoFromages + s.consoFaisselles + s.consoTomes, 0);
 
     return (
       <div className="mx-auto w-full max-w-3xl space-y-3.5">
@@ -112,29 +114,26 @@ export default async function VentesPage({ params }: { params: Promise<Params> }
         <ViewSwitcher periode={p} />
         <VentesDayNav date={date} />
 
-        <div className="grid grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <Kpi label="Espèces" value={fmtEur(t.especes)} hint="Billets & pièces" tone="olive" />
           <Kpi label="Carte bancaire" value={fmtEur(t.carte)} hint="Encaissement TPE" tone="brand" />
-          <Kpi
-            label="Total du jour"
-            value={fmtEur(t.total)}
-            hint={`${fmtNumber(t.count)} vente${t.count > 1 ? 's' : ''}`}
-          />
+          <Kpi label="Total vendu" value={fmtEur(t.total)} hint={`${fmtNumber(ventePieces)} pcs vendues`} />
+          <Kpi label="Dons / Conso" value={fmtNumber(donPieces)} unit="pcs" hint="Sorties sans CA" tone="olive" />
         </div>
 
-        <SectionCard title="Nouvelle vente" subtitle={`Encaissement du ${formatDateLong(date)}`}>
-          <SaleForm key={date} defaultDate={date} />
+        <SectionCard title="Nouvelle vente / sortie" subtitle={`Encaissement ou don du ${formatDateLong(date)}`}>
+          <SaleForm key={date} defaultDate={date} clientsPros={clientsPros} prixStandard={settings.prixStandard} />
         </SectionCard>
 
         <SectionCard
-          title="Ventes du jour"
+          title="Mouvements du jour"
           subtitle={
             t.count > 0
-              ? `${fmtNumber(t.count)} vente${t.count > 1 ? 's' : ''} · ${fmtEur(t.total)} encaissés`
-              : 'Aucun encaissement'
+              ? `${fmtNumber(t.count)} mouvement${t.count > 1 ? 's' : ''} · ${fmtNumber(ventePieces)} pcs vendues · ${fmtNumber(donPieces)} pcs dons/conso`
+              : 'Aucun mouvement'
           }
         >
-          <SalesList sales={sales} />
+          <SalesList sales={sales} clientsPros={clientsPros} prixStandard={settings.prixStandard} />
         </SectionCard>
 
         <p className="px-1 text-[10.5px] text-ink-soft/80">
@@ -150,8 +149,14 @@ export default async function VentesPage({ params }: { params: Promise<Params> }
     const { year, month } = p;
     const start = monthStartISO(year, month);
     const end = monthEndISO(year, month);
-    const sales = await getSalesInRange(start, end);
+    const [sales, piecesVendues] = await Promise.all([
+      getSalesInRange(start, end),
+      getPiecesSoldInRange(start, end),
+    ]);
     const t = aggregateSales(sales);
+    const avgPerPiece = piecesVendues > 0 ? t.total / piecesVendues : null;
+    const ventePieces = sales.reduce((a, s) => a + s.venteBrousses + s.venteFromages + s.venteFaisselles + s.venteTomes, 0);
+    const donPieces = sales.reduce((a, s) => a + s.consoBrousses + s.consoFromages + s.consoFaisselles + s.consoTomes, 0);
     const byDay = groupByDay(sales);
     const dim = daysInMonth(year, month);
     const days = Array.from({ length: dim }, (_, i) => isoFromParts(year, month, i + 1));
@@ -178,14 +183,11 @@ export default async function VentesPage({ params }: { params: Promise<Params> }
         <ViewSwitcher periode={p} />
         <VentesMonthNav year={year} month={month} />
 
-        <div className="grid grid-cols-3 gap-2.5">
-          <Kpi label="Total Espèces" value={fmtEur(t.especes)} hint="Billets & pièces" tone="olive" />
-          <Kpi label="Total Carte" value={fmtEur(t.carte)} hint="Encaissement TPE" tone="brand" />
-          <Kpi
-            label="Chiffre d’affaires"
-            value={fmtEur(t.total)}
-            hint={`${fmtNumber(t.count)} vente${t.count > 1 ? 's' : ''}`}
-          />
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <Kpi label="CA total" value={fmtEur(t.total)} hint={`${fmtNumber(t.count)} mouvement${t.count > 1 ? 's' : ''}`} tone="brand" />
+          <Kpi label="Pièces vendues" value={fmtNumber(ventePieces)} unit="pcs" hint={`Prix moy. ${avgPerPiece === null ? '—' : fmtEur(avgPerPiece)}`} />
+          <Kpi label="Dons / Conso" value={fmtNumber(donPieces)} unit="pcs" hint="Sorties sans CA" tone="olive" />
+          <Kpi label="Espèces / Carte" value={fmtEur(t.especes)} hint={`Carte ${fmtEur(t.carte)}`} tone="olive" />
         </div>
 
         <SectionCard title="Recettes par jour" subtitle="Espèces et carte bancaire" bodyClassName="px-3 pb-3 pt-3">
@@ -202,42 +204,42 @@ export default async function VentesPage({ params }: { params: Promise<Params> }
 
         <SectionCard
           title="Détail journalier"
-          subtitle="Touchez un jour pour voir ou modifier les ventes"
+          subtitle="Touchez un jour pour voir ou modifier les mouvements"
           bodyClassName=""
         >
           {salesDays.length === 0 ? (
             <p className="px-4 py-8 text-center text-[13px] font-semibold text-ink-soft">
-              Aucune vente enregistrée ce mois-ci
+              Aucun mouvement enregistré ce mois-ci
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[520px] text-[12px]">
+              <table className="w-full min-w-[640px] text-[12px]">
                 <thead>
                   <tr className={tableHead}>
                     <th className="sticky left-0 z-10 bg-cream px-3 py-2 text-left font-bold">Jour</th>
-                    <th className="px-2 py-2 text-right font-bold">Espèces</th>
-                    <th className="px-2 py-2 text-right font-bold">Carte</th>
-                    <th className="px-2 py-2 text-right font-bold">Total</th>
-                    <th className="px-3 py-2 text-right font-bold">Ventes</th>
+                    <th className="px-2 py-2 text-right font-bold">CA</th>
+                    <th className="px-2 py-2 text-right font-bold">Vendu</th>
+                    <th className="px-2 py-2 text-right font-bold">Dons/Conso</th>
+                    <th className="px-3 py-2 text-right font-bold">Mouvements</th>
                   </tr>
                 </thead>
                 <tbody>
                   {salesDays.map((iso) => {
-                    const dt = aggregateSales(byDay.get(iso) ?? []);
+                    const daySales = byDay.get(iso) ?? [];
+                    const dt = aggregateSales(daySales);
+                    const vp = daySales.reduce((a, s) => a + s.venteBrousses + s.venteFromages + s.venteFaisselles + s.venteTomes, 0);
+                    const dp = daySales.reduce((a, s) => a + s.consoBrousses + s.consoFromages + s.consoFaisselles + s.consoTomes, 0);
                     return (
                       <tr key={iso} className="border-b border-line/60 last:border-0">
                         <td className="sticky left-0 z-10 bg-inherit px-3 py-2">
-                          <Link
-                            href={`/ventes/${iso}`}
-                            className="inline-flex items-center gap-1.5 font-semibold text-ink hover:text-brand hover:underline"
-                          >
+                          <Link href={`/ventes/${iso}`} className="inline-flex items-center gap-1.5 font-semibold text-ink hover:text-brand hover:underline">
                             <span className="capitalize">{weekdayShortFR(iso)}.</span>
                             {Number(iso.slice(8, 10))}
                           </Link>
                         </td>
-                        <td className={`${cellNum} text-olive`}>{fmtEur(dt.especes)}</td>
-                        <td className={`${cellNum} text-brand-dark`}>{fmtEur(dt.carte)}</td>
                         <td className={`${cellNum} font-bold`}>{fmtEur(dt.total)}</td>
+                        <td className={`${cellNum} text-brand-dark`}>{fmtNumber(vp)} pcs</td>
+                        <td className={`${cellNum} text-olive`}>{fmtNumber(dp)} pcs</td>
                         <td className={`${cellNumEnd} text-ink-soft`}>{fmtNumber(dt.count)}</td>
                       </tr>
                     );
@@ -246,9 +248,9 @@ export default async function VentesPage({ params }: { params: Promise<Params> }
                 <tfoot>
                   <tr className="bg-cream/70 font-bold text-brand-dark">
                     <td className="sticky left-0 z-10 bg-cream px-3 py-2.5">TOTAL</td>
-                    <td className={cellNum}>{fmtEur(t.especes)}</td>
-                    <td className={cellNum}>{fmtEur(t.carte)}</td>
                     <td className={cellNum}>{fmtEur(t.total)}</td>
+                    <td className={cellNum}>{fmtNumber(ventePieces)} pcs</td>
+                    <td className={cellNum}>{fmtNumber(donPieces)} pcs</td>
                     <td className={cellNumEnd}>{fmtNumber(t.count)}</td>
                   </tr>
                 </tfoot>
@@ -262,8 +264,14 @@ export default async function VentesPage({ params }: { params: Promise<Params> }
 
   /* ---------------- Vue ANNÉE : récapitulatif annuel ---------------- */
   const year = p.year;
-  const sales = await getSalesInRange(`${year}-01-01`, `${year}-12-31`);
+  const from = `${year}-01-01`;
+  const to = `${year}-12-31`;
+  const [sales, piecesVendues] = await Promise.all([
+    getSalesInRange(from, to),
+    getPiecesSoldInRange(from, to),
+  ]);
   const t = aggregateSales(sales);
+  const avgPerPiece = piecesVendues > 0 ? t.total / piecesVendues : null;
   const byMonth = new Map<number, SaleEntry[]>();
   for (const s of sales) {
     const m = Number(s.date.slice(5, 7));
@@ -292,13 +300,19 @@ export default async function VentesPage({ params }: { params: Promise<Params> }
       <ViewSwitcher periode={p} />
       <VentesYearNav year={year} />
 
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <Kpi label="Total Espèces" value={fmtEur(t.especes)} hint="Billets & pièces" tone="olive" />
         <Kpi label="Total Carte" value={fmtEur(t.carte)} hint="Encaissement TPE" tone="brand" />
         <Kpi
           label="Chiffre d’affaires"
           value={fmtEur(t.total)}
           hint={`${fmtNumber(t.count)} vente${t.count > 1 ? 's' : ''}`}
+        />
+        <Kpi
+          label="Prix moy. / pièce"
+          value={avgPerPiece === null ? '—' : fmtEur(avgPerPiece)}
+          hint={piecesVendues > 0 ? `${fmtNumber(piecesVendues, 0)} pièces vendues` : 'Aucune pièce vendue saisie'}
+          tone={avgPerPiece === null ? 'ink' : 'olive'}
         />
       </div>
 

@@ -6,8 +6,8 @@ import { BarChart } from '@/components/charts';
 import { HistoryList } from '@/components/day/HistoryList';
 import { MonthCalendar } from '@/components/month-calendar';
 import { MonthNav } from '@/components/period-nav';
-import { ExportLink, Kpi, PageHeader, RepartitionBar, SectionCard, StockPills } from '@/components/ui';
-import { IconAlert, IconSheet } from '@/components/icons';
+import { Kpi, PageHeader, RepartitionBar, SectionCard, StockPills } from '@/components/ui';
+import { IconAlert } from '@/components/icons';
 import { aggregateSales, getMonthData, getSalesInRange, getSettings } from '@/lib/repo';
 import { PRODUCTS, PRODUCT_LABELS, type DayEntry, type Product } from '@/lib/types';
 import { isDayEmpty, pct } from '@/lib/calc';
@@ -32,7 +32,7 @@ function resolveMonth(segments?: string[]): { year: number; month: number } | nu
   if (!m) return null;
   const year = Number(m[1]);
   const month = Number(m[2]);
-  if (year < 2000 || year > 2100 || month < 1 || month > 12) return null;
+  if (year < 2000 || month < 1 || month > 12) return null;
   return { year, month };
 }
 
@@ -86,16 +86,7 @@ export default async function MoisPage({ params }: { params: Promise<Params> }) 
         eyebrow="Vue mensuelle"
         title={<span className="capitalize">{monthLabel(year, month)}</span>}
         subtitle={`${t.joursSaisis} jour${t.joursSaisis > 1 ? 's' : ''} saisi${t.joursSaisis > 1 ? 's' : ''} · ${fmtNumber(t.laitTotal, 1)} L de lait mis en fabrication`}
-        actions={
-          <>
-            <ExportLink href={`/api/export/mois?mois=${key}`} variant="primary">
-              <IconSheet className="h-4 w-4" /> Excel du mois
-            </ExportLink>
-            <ExportLink href={`/api/export/annee?annee=${year}`}>
-              <IconSheet className="h-4 w-4" /> Année {year}
-            </ExportLink>
-          </>
-        }
+        actions={undefined}
       />
 
       <MonthNav year={year} month={month} />
@@ -329,8 +320,8 @@ export default async function MoisPage({ params }: { params: Promise<Params> }) 
       </SectionCard>
 
       <p className="px-1 text-[10.5px] text-ink-soft/80">
-        {settings.farmName} · export Excel prêt à archiver : litrage, transformation, rendements,
-        ventes, consommation, pertes et stocks avec formules dynamiques.
+        {settings.farmName} · récapitulatif mensuel : litrage, transformation, rendements,
+        ventes, consommation, pertes et stocks.
       </p>
     </div>
   );

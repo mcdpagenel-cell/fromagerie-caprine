@@ -16,6 +16,8 @@ type Props = {
   initialSaved: boolean;
   updatedAt?: string;
   stockBefore: Stock;
+  /** Delta stock dû aux ventes/consos enregistrées dans l'onglet Ventes (négatif). */
+  salesStockDelta: Stock;
   isFuture: boolean;
 };
 
@@ -37,6 +39,54 @@ function signed(n: number): string {
   if (Math.abs(n) < 0.001) return '0';
   const v = qty(Math.abs(n));
   return `${n > 0 ? '+' : '−'}${v}`;
+}
+
+type DiffField = { label: string; local: string; remote: string };
+
+const DIFF_FIELDS: Array<{ key: keyof DayEntry; label: string; decimals?: number; unit?: string; bool?: boolean }> = [
+  { key: 'laitBrousses', label: 'Lait brousses', decimals: 1, unit: 'L' },
+  { key: 'laitFromages', label: 'Lait fromages', decimals: 1, unit: 'L' },
+  { key: 'laitTomes', label: 'Lait tomes', decimals: 1, unit: 'L' },
+  { key: 'nbBrousses', label: 'Nb brousses', unit: 'pcs' },
+  { key: 'nbFromages', label: 'Nb fromages', unit: 'pcs' },
+  { key: 'nbFaisselles', label: 'Nb faisselles', unit: 'pcs' },
+  { key: 'nbTomes', label: 'Nb tomes', unit: 'pcs' },
+  { key: 'numeroLot', label: 'Numéro de lot' },
+  { key: 'perteBrousses', label: 'Pertes brousses', unit: 'pcs' },
+  { key: 'perteFromages', label: 'Pertes fromages', unit: 'pcs' },
+  { key: 'perteTomes', label: 'Pertes tomes', unit: 'pcs' },
+  { key: 'perteLait', label: 'Pertes lait', decimals: 1, unit: 'L' },
+  { key: 'deduirePertes', label: 'Déduire pertes du stock', bool: true },
+  { key: 'note', label: 'Note' },
+];
+
+function formatDiffValue(value: DayEntry[keyof DayEntry], field: (typeof DIFF_FIELDS)[number]): string {
+  if (field.bool) return value ? 'Oui' : 'Non';
+  if (field.key === 'note' || field.key === 'numeroLot')
+    return typeof value === 'string' && value.trim() ? `« ${value.trim()} »` : '—';
+  const n = typeof value === 'number' ? value : Number(value);
+  const decimals = field.decimals ?? (Number.isInteger(n) ? 0 : 1);
+  return `${fmtNumber(n, decimals)}${field.unit ? ` ${field.unit}` : ''}`;
+}
+
+function diffEntries(local: DayEntry, remote: DayEntry | null): DiffField[] {
+  if (!remote) return [];
+  const diffs: DiffField[] = [];
+  for (const field of DIFF_FIELDS) {
+    const a = local[field.key];
+    const b = remote[field.key];
+    const same =
+      typeof a === 'number' && typeof b === 'number'
+        ? Math.abs(a - b) < 0.001
+        : String(a ?? '') === String(b ?? '');
+    if (same) continue;
+    diffs.push({
+      label: field.label,
+      local: formatDiffValue(a, field),
+      remote: formatDiffValue(b, field),
+    });
+  }
+  return diffs;
 }
 
 function Section({
@@ -89,6 +139,7 @@ export function DayForm({
   initialSaved,
   updatedAt,
   stockBefore,
+  salesStockDelta,
   isFuture,
 }: Props) {
   const router = useRouter();
@@ -221,15 +272,15 @@ export function DayForm({
     return () => clearTimeout(t);
   }, [toast]);
 
-  const stockAfter = useMemo(() => addStock(stockBefore, mouvements(entry)), [stockBefore, entry]);
+  const stockAfter = useMemo(
+    () => addStock(addStock(stockBefore, mouvements(entry)), salesStockDelta),
+    [stockBefore, entry, salesStockDelta],
+  );
   const anyNegative = PRODUCT_ORDER.some((p) => stockAfter[p] < -0.001);
   const lait = entry.laitBrousses + entry.laitFromages + entry.laitTomes;
   const pieces =
     entry.nbBrousses + entry.nbFromages + entry.nbFaisselles + entry.nbTomes;
-  const vendues =
-    entry.venteBrousses + entry.venteFromages + entry.venteFaisselles + entry.venteTomes;
-  const consommees =
-    entry.consoBrousses + entry.consoFromages + entry.consoFaisselles + entry.consoTomes;
+  // Ventes/consommations sont désormais saisies dans l'onglet Ventes.
   const rendB = entry.laitBrousses > 0 ? entry.nbBrousses / entry.laitBrousses : null;
   const rendF = entry.laitFromages > 0 ? entry.nbFromages / entry.laitFromages : null;
   const pertesPieces = entry.perteBrousses + entry.perteFromages + entry.perteTomes;
@@ -247,16 +298,21 @@ export function DayForm({
             ? `Enregistré${savedAt ? ` à ${savedAt}` : ''}`
             : 'Aucune saisie pour cette journée';
 
+  const defaultLotForDate = useCallback(() => {
+    const [y, m, d] = date.split('-');
+    return y && m && d ? `${d}/${m}/${y}` : date;
+  }, [date]);
+
   const emptyEntry = useCallback((): DayEntry => {
-    const reset: DayEntry = { ...initialEntry, deduirePertes: true, note: '' };
+    const reset: DayEntry = { ...initialEntry, deduirePertes: true, note: '', numeroLot: defaultLotForDate() };
     const asRecord = reset as unknown as Record<string, unknown>;
     for (const k of Object.keys(reset)) {
-      if (k === 'date' || k === 'deduirePertes' || k === 'note' || k === 'updatedAt') continue;
+      if (k === 'date' || k === 'deduirePertes' || k === 'note' || k === 'updatedAt' || k === 'numeroLot') continue;
       asRecord[k] = 0;
     }
     delete reset.updatedAt;
     return reset;
-  }, [initialEntry]);
+  }, [initialEntry, defaultLotForDate]);
 
   const resetToEmpty = useCallback(() => {
     const reset = emptyEntry();
@@ -434,7 +490,7 @@ export function DayForm({
       <Section
         index={2}
         title="Transformation"
-        subtitle="Pièces produites"
+        subtitle="Pièces produites et traçabilité du lot"
         aside={
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-soft">Produites</div>
@@ -444,16 +500,24 @@ export function DayForm({
           </div>
         }
         footer={
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="chip bg-olive-soft text-olive">
-              Rend. brousses {rendB === null ? '—' : fmtNumber(rendB, 2)} pcs/L
-            </span>
-            <span className="chip bg-olive-soft text-olive">
-              Rend. fromages {rendF === null ? '—' : fmtNumber(rendF, 2)} pcs/L
-            </span>
-            <span className="ml-auto hidden text-[10.5px] text-ink-soft sm:block">
-              Calculé automatiquement
-            </span>
+          <div className="space-y-2">
+            <div className="text-[10.5px] font-bold uppercase tracking-wide text-ink-soft">Rendements du jour (temps réel)</div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                { label: 'Brousses', value: entry.laitBrousses > 0 ? entry.nbBrousses / entry.laitBrousses : null, unit: 'pcs/L' },
+                { label: 'Fromages', value: entry.laitFromages > 0 ? entry.nbFromages / entry.laitFromages : null, unit: 'pcs/L' },
+                { label: 'Faisselles', value: entry.laitFromages > 0 ? entry.nbFaisselles / entry.laitFromages : null, unit: 'pcs/L' },
+                { label: 'Tomes', value: entry.laitTomes > 0 ? entry.nbTomes / entry.laitTomes : null, unit: 'pcs/L' },
+              ].map((r) => (
+                <div key={r.label} className="rounded-xl bg-olive-soft/70 px-3 py-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-ink-soft">{r.label}</div>
+                  <div className="num text-base font-bold text-olive">
+                    {r.value === null ? '—' : fmtNumber(r.value, 2)} <span className="text-[10px] font-semibold text-ink-soft">{r.unit}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="text-[10.5px] text-ink-soft/80">Calculé automatiquement à partir du litrage saisi et des pièces produites.</p>
           </div>
         }
       >
@@ -461,53 +525,25 @@ export function DayForm({
         <NumberField label="Nb fromages" unit="pcs" value={entry.nbFromages} onChange={setNum('nbFromages')} />
         <NumberField label="Nb faisselles" unit="pcs" value={entry.nbFaisselles} onChange={setNum('nbFaisselles')} />
         <NumberField label="Nb tomes" unit="pcs" value={entry.nbTomes} onChange={setNum('nbTomes')} />
+        <label className="flex flex-col gap-1.5 text-[12px] font-semibold text-ink-soft sm:col-span-2 lg:col-span-4">
+          Numéro de lot (traçabilité)
+          <input
+            type="text"
+            value={entry.numeroLot}
+            onChange={(e) => set({ numeroLot: e.target.value })}
+            placeholder="JJ/MM/AAAA"
+            maxLength={40}
+            className="h-11 rounded-xl border border-line bg-white px-3 text-[15px] font-medium text-ink outline-none transition focus:border-brand focus:ring-4 focus:ring-brand/15"
+          />
+          <span className="text-[10.5px] font-normal text-ink-soft/80">
+            Par défaut : date du jour (modifiable pour votre système de lot).
+          </span>
+        </label>
       </Section>
 
-      {/* 3 — Ventes */}
+      {/* 3 — Pertes */}
       <Section
         index={3}
-        tone="olive"
-        title="Ventes"
-        subtitle="Pièces vendues"
-        aside={
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-soft">Vendues</div>
-            <div className="num text-xl font-bold leading-tight text-olive">
-              {qty(vendues)} <span className="text-xs font-semibold text-ink-soft">pcs</span>
-            </div>
-          </div>
-        }
-      >
-        <NumberField label="Brousses vendues" unit="pcs" value={entry.venteBrousses} onChange={setNum('venteBrousses')} />
-        <NumberField label="Fromages vendus" unit="pcs" value={entry.venteFromages} onChange={setNum('venteFromages')} />
-        <NumberField label="Faisselles vendues" unit="pcs" value={entry.venteFaisselles} onChange={setNum('venteFaisselles')} />
-        <NumberField label="Tomes vendues" unit="pcs" value={entry.venteTomes} onChange={setNum('venteTomes')} />
-      </Section>
-
-      {/* 4 — Consommation */}
-      <Section
-        index={4}
-        tone="neutral"
-        title="Consommation"
-        subtitle="Autoconsommation & dons"
-        aside={
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-soft">Consommées</div>
-            <div className="num text-xl font-bold leading-tight text-ink">
-              {qty(consommees)} <span className="text-xs font-semibold text-ink-soft">pcs</span>
-            </div>
-          </div>
-        }
-      >
-        <NumberField label="Brousses" unit="pcs" value={entry.consoBrousses} onChange={setNum('consoBrousses')} />
-        <NumberField label="Fromages" unit="pcs" value={entry.consoFromages} onChange={setNum('consoFromages')} />
-        <NumberField label="Faisselles" unit="pcs" value={entry.consoFaisselles} onChange={setNum('consoFaisselles')} />
-        <NumberField label="Tomes" unit="pcs" value={entry.consoTomes} onChange={setNum('consoTomes')} />
-      </Section>
-
-      {/* 5 — Pertes */}
-      <Section
-        index={5}
         tone="danger"
         title="Pertes & rebuts"
         subtitle="Traçabilité sanitaire et comptable"
@@ -610,6 +646,43 @@ export function DayForm({
                   ? `Dernière version en ligne à ${timeLabel(conflict.entry.updatedAt)}. Vos modifications ne sont pas enregistrées : choisissez la version à conserver.`
                   : 'Vos modifications ne sont pas enregistrées : recréez la journée avec vos valeurs ou rechargez la version en ligne.'}
               </p>
+              {conflict.entry ? (() => {
+                const diffs = diffEntries(entry, conflict.entry);
+                if (diffs.length === 0) {
+                  return (
+                    <p className="mt-2 rounded-lg border border-line/70 bg-white/70 px-3 py-2 text-[11px] text-ink-soft">
+                      Aucun champ différent détecté (le conflit peut venir d’un enregistrement identique ou d’un horodatage).
+                    </p>
+                  );
+                }
+                return (
+                  <div className="mt-2 overflow-hidden rounded-lg border border-line/70 bg-white/80">
+                    <div className="border-b border-line/60 bg-cream/60 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-ink-soft">
+                      Champs différents
+                    </div>
+                    <div className="max-h-44 overflow-auto">
+                      <table className="w-full text-[11px]">
+                        <thead>
+                          <tr className="border-b border-line/50 text-left text-ink-soft">
+                            <th className="px-3 py-1.5 font-semibold">Champ</th>
+                            <th className="px-3 py-1.5 font-semibold">Vos valeurs</th>
+                            <th className="px-3 py-1.5 font-semibold">En ligne</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {diffs.map((d) => (
+                            <tr key={d.label} className="border-b border-line/40 last:border-0">
+                              <td className="px-3 py-1.5 font-medium text-ink">{d.label}</td>
+                              <td className="px-3 py-1.5 text-brand-dark">{d.local}</td>
+                              <td className="px-3 py-1.5 text-olive">{d.remote}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })() : null}
               <div className="mt-2.5 flex flex-wrap gap-2">
                 <button
                   type="button"

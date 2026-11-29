@@ -144,6 +144,8 @@ npm run db:reset -- --distant   # vide la base Turso configurée
 | `FROMAGERIE_DB` | `./data/fromagerie.db` | Chemin complet du fichier local |
 | `DEMO_DATA` | `1` | `0` pour ne pas générer la démonstration au premier lancement |
 | `APP_TIMEZONE` | `Europe/Paris` | Fuseau utilisé pour « aujourd’hui » |
+| `SMTP_HOST/PORT/USER/PASS/FROM` | — | Envoi serveur des factures PDF par SMTP (optionnel) |
+| `RESEND_API_KEY`, `RESEND_FROM` | — | Envoi serveur des factures PDF via Resend (optionnel) |
 
 ## Déploiement en ligne
 

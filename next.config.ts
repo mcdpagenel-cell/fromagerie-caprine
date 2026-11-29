@@ -2,7 +2,7 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   // Librairies CommonJS / natives : on les garde hors du bundle serveur.
-  serverExternalPackages: ['exceljs', '@libsql/client', 'libsql'],
+  serverExternalPackages: ['@libsql/client', 'libsql'],
   experimental: {
     // Les exports peuvent prendre quelques secondes sur de gros volumes.
     serverActions: { bodySizeLimit: '4mb' },

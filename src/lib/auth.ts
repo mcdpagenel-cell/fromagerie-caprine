@@ -11,6 +11,8 @@
  * middleware (runtime edge) que dans les routes serveur Node.
  */
 
+import { cookies } from 'next/headers';
+
 export const SESSION_COOKIE = 'fromagerie_session';
 
 const DEFAULT_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 jours
@@ -107,3 +109,26 @@ export function passwordMatches(candidate: string): boolean {
 }
 
 export const SESSION_MAX_AGE = DEFAULT_TTL_SECONDS;
+
+export class AuthRequiredError extends Error {
+  status = 401;
+
+  constructor(message = 'Accès protégé : veuillez vous connecter.') {
+    super(message);
+    this.name = 'AuthRequiredError';
+  }
+}
+
+/** Défense en profondeur pour les routes API sensibles. */
+export async function requireApiAuth(): Promise<void> {
+  if (!authEnabled()) return;
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  const authenticated = await verifySessionToken(token);
+  if (!authenticated) throw new AuthRequiredError();
+}
+
+export function apiAuthErrorResponse(err: unknown): Response | null {
+  if (!(err instanceof AuthRequiredError)) return null;
+  return Response.json({ ok: false, error: err.message }, { status: err.status });
+}

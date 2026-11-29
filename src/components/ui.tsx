@@ -65,24 +65,7 @@ export function Kpi({
   );
 }
 
-export function ExportLink({
-  href,
-  children,
-  variant = 'secondary',
-}: {
-  href: string;
-  children: ReactNode;
-  variant?: 'primary' | 'secondary';
-}) {
-  return (
-    <a
-      href={href}
-      className={variant === 'primary' ? 'btn-primary h-10 px-3.5 text-[12.5px]' : 'btn-secondary h-10 px-3.5 text-[12.5px]'}
-    >
-      {children}
-    </a>
-  );
-}
+/* ExportLink removed: Excel exports were retired. */
 
 export function RepartitionBar({
   items,

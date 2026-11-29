@@ -4,6 +4,7 @@ import {
   type MonthData,
   type MonthTotals,
   type Product,
+  type SaleEntry,
   type Stock,
 } from './types';
 
@@ -39,6 +40,7 @@ export function zeroDay(date: string): DayEntry {
     perteLait: 0,
     deduirePertes: true,
     note: '',
+    numeroLot: '',
   };
 }
 
@@ -85,8 +87,19 @@ export function perteLaitEquivFromages(litres: number): number {
 
 /* --- Stock -------------------------------------------------------- */
 
-/** Mouvement net de stock du jour (production − ventes − consommation − pertes déduites). */
+/** Mouvement net de stock du jour (production − pertes déduites). Ventes/conso sont comptées via la table ventes. */
 export function mouvements(e: DayEntry): Stock {
+  const ded = e.deduirePertes ? 1 : 0;
+  return {
+    brousses: e.nbBrousses - e.perteBrousses * ded,
+    fromages: e.nbFromages - e.perteFromages * ded,
+    faisselles: e.nbFaisselles,
+    tomes: e.nbTomes - e.perteTomes * ded,
+  };
+}
+
+/** Ancien mouvement incluant ventes/conso saisies sur la journée (compat migration). */
+export function legacyDayMouvements(e: DayEntry): Stock {
   const ded = e.deduirePertes ? 1 : 0;
   return {
     brousses: e.nbBrousses - e.venteBrousses - e.consoBrousses - e.perteBrousses * ded,
@@ -182,7 +195,34 @@ export const PERTE_FIELD: Partial<Record<Product, keyof DayEntry>> = {
   tomes: 'perteTomes',
 };
 
-export function aggregate(days: Array<DayEntry | null>): MonthTotals {
+function hasSaleMovement(sales: SaleEntry[]): boolean {
+  return sales.some(
+    (s) =>
+      s.venteBrousses + s.venteFromages + s.venteFaisselles + s.venteTomes +
+        s.consoBrousses + s.consoFromages + s.consoFaisselles + s.consoTomes >
+      0,
+  );
+}
+
+function addSalesTotals(t: MonthTotals, sales: SaleEntry[]): void {
+  for (const s of sales) {
+    t.ventes.brousses += s.venteBrousses;
+    t.ventes.fromages += s.venteFromages;
+    t.ventes.faisselles += s.venteFaisselles;
+    t.ventes.tomes += s.venteTomes;
+    t.conso.brousses += s.consoBrousses;
+    t.conso.fromages += s.consoFromages;
+    t.conso.faisselles += s.consoFaisselles;
+    t.conso.tomes += s.consoTomes;
+  }
+  t.ventePieces = t.ventes.brousses + t.ventes.fromages + t.ventes.faisselles + t.ventes.tomes;
+  t.consoPieces = t.conso.brousses + t.conso.fromages + t.conso.faisselles + t.conso.tomes;
+}
+
+export function aggregate(
+  days: Array<DayEntry | null>,
+  salesByDate: Map<string, SaleEntry[]> = new Map(),
+): MonthTotals {
   const t = emptyTotals();
   let sumRendB = 0;
   let countRendB = 0;
@@ -190,35 +230,62 @@ export function aggregate(days: Array<DayEntry | null>): MonthTotals {
   let countRendF = 0;
 
   for (const e of days) {
-    if (!e || isDayEmpty(e)) continue;
-    t.joursSaisis += 1;
-    t.laitBrousses += e.laitBrousses;
-    t.laitFromages += e.laitFromages;
-    t.laitTomes += e.laitTomes;
-    for (const p of PRODUCTS) {
-      t.nb[p] += e[NB_FIELD[p]] as number;
-      t.ventes[p] += e[VENTE_FIELD[p]] as number;
-      t.conso[p] += e[CONSO_FIELD[p]] as number;
-    }
-    t.pertes.brousses += e.perteBrousses;
-    t.pertes.fromages += e.perteFromages;
-    t.pertes.tomes += e.perteTomes;
-    t.pertes.lait += e.perteLait;
-    t.productionPieces += productionPieces(e);
-    t.ventePieces += ventePieces(e);
-    t.consoPieces += consoPieces(e);
-    t.pertePieces += pertePieces(e);
+    const daySales = e ? salesByDate.get(e.date) ?? [] : [];
+    const hasSales = daySales.length > 0;
+    const hasLegacySales =
+      !!e &&
+      !hasSales &&
+      ventePieces(e) + consoPieces(e) > 0;
+    const hasData = !!e && (!isDayEmpty(e) || hasSales);
+    if (!hasData) continue;
 
-    const rb = rendementBrousses(e);
+    t.joursSaisis += 1;
+    t.laitBrousses += e!.laitBrousses;
+    t.laitFromages += e!.laitFromages;
+    t.laitTomes += e!.laitTomes;
+    for (const p of PRODUCTS) {
+      t.nb[p] += e![NB_FIELD[p]] as number;
+      if (hasLegacySales) {
+        t.ventes[p] += e![VENTE_FIELD[p]] as number;
+        t.conso[p] += e![CONSO_FIELD[p]] as number;
+      }
+    }
+    t.pertes.brousses += e!.perteBrousses;
+    t.pertes.fromages += e!.perteFromages;
+    t.pertes.tomes += e!.perteTomes;
+    t.pertes.lait += e!.perteLait;
+    t.productionPieces += productionPieces(e!);
+    if (hasLegacySales) {
+      t.ventePieces += ventePieces(e!);
+      t.consoPieces += consoPieces(e!);
+    }
+    t.pertePieces += pertePieces(e!);
+
+    const rb = rendementBrousses(e!);
     if (rb !== null) {
       sumRendB += rb;
       countRendB += 1;
       t.joursTravailles += 1;
     }
-    const rf = rendementFromages(e);
+    const rf = rendementFromages(e!);
     if (rf !== null) {
       sumRendF += rf;
       countRendF += 1;
+    }
+  }
+
+  // Ventes/conso issues de la table ventes (source principale). On inclut aussi
+  // les dates ayant des ventes sans ligne jour.
+  const salesDates = new Set<string>();
+  for (const [date, daySales] of salesByDate) {
+    if (!daySales.length || !hasSaleMovement(daySales)) continue;
+    salesDates.add(date);
+    addSalesTotals(t, daySales);
+  }
+  // Compter comme saisis les jours avec ventes uniquement (sans entrée jour).
+  for (const date of salesDates) {
+    if (!days.some((e) => e?.date === date && (!isDayEmpty(e) || (salesByDate.get(date)?.length ?? 0) > 0))) {
+      t.joursSaisis += 1;
     }
   }
 

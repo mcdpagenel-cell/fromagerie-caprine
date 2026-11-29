@@ -36,14 +36,31 @@ Le schéma (tables `jours` et `reglages`) est créé automatiquement au premier 
 
 ## 2. Variables d'environnement
 
-| Variable | Obligatoire | Valeur conseillée |
+### Variables requises en production
+
+| Variable | Obligatoire | Valeur conseillée / rôle |
 | --- | --- | --- |
-| `TURSO_DATABASE_URL` | oui en ligne | `libsql://fromagerie-caprine-….turso.io` |
-| `TURSO_AUTH_TOKEN` | oui en ligne | jeton généré ci-dessus |
-| `APP_PASSWORD` | oui | mot de passe partagé avec votre sœur |
-| `AUTH_SECRET` | recommandé | `openssl rand -hex 32` |
-| `DEMO_DATA` | oui en ligne | `0` (sinon de fausses journées sont créées) |
-| `APP_TIMEZONE` | non | `Europe/Paris` |
+| `TURSO_DATABASE_URL` | **Oui** | URL Turso `libsql://...` (base persistante). Sans elle, Vercel ne peut pas persister les données. |
+| `TURSO_AUTH_TOKEN` | **Oui** | Jeton d'accès Turso. À garder secret. |
+| `APP_PASSWORD` | **Oui** | Mot de passe partagé pour accéder à l'application. |
+| `AUTH_SECRET` | **Fortement recommandé** | Secret de signature des cookies (`openssl rand -hex 32`). Sans lui, la signature est dérivée de `APP_PASSWORD`. |
+| `DEMO_DATA` | **Oui en production** | Mettre `0`. Si absent/laissé à `1` sur une base vide, des données de démonstration sont générées. |
+| `APP_TIMEZONE` | Recommandé | `Europe/Paris` (date du jour / cohérence métier). |
+
+### Variables optionnelles (facturation par e-mail)
+
+Configurer **SMTP** *ou* **Resend** pour envoyer les factures PDF en pièce jointe. Sans configuration, l'application propose un repli `mailto:` + téléchargement PDF.
+
+| Variable | Optionnel | Rôle |
+| --- | --- | --- |
+| `SMTP_HOST` | optionnel | Hôte SMTP. |
+| `SMTP_PORT` | optionnel | Port SMTP (ex. `587`). |
+| `SMTP_SECURE` | optionnel | `true` pour TLS implicite (souvent port `465`), sinon `false`. |
+| `SMTP_USER` | optionnel | Utilisateur SMTP. |
+| `SMTP_PASS` | optionnel | Mot de passe SMTP / app password. |
+| `SMTP_FROM` | optionnel | Expéditeur affiché (ex. `"Fromagerie <facturation@domaine.fr>"`). |
+| `RESEND_API_KEY` | optionnel | Clé API Resend (alternative SMTP). |
+| `RESEND_FROM` | optionnel | Expéditeur Resend (sinon `SMTP_FROM` / fallback). |
 
 Générez la clé de signature :
 

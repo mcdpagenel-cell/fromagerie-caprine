@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { DataTools, SettingsForm } from '@/components/settings/SettingsPanels';
+import { ClientsProsPanel, DataTools, SettingsForm } from '@/components/settings/SettingsPanels';
+import { InventoryPanel } from '@/components/settings/InventoryPanel';
 import { LogoutButton } from '@/components/settings/LogoutButton';
 import { PageHeader, SectionCard } from '@/components/ui';
 import { IconInfo, IconLeaf } from '@/components/icons';
-import { getAvailableYears, getSettings, getStats } from '@/lib/repo';
+import { getAvailableYears, getSettings, getStats, listClientsPros, listInventories } from '@/lib/repo';
 import { authEnabled } from '@/lib/auth';
 import { isRemoteDatabase } from '@/lib/db';
 import { fmtNumber, formatDateLong } from '@/lib/format';
@@ -15,10 +16,12 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Réglages & sauvegarde' };
 
 export default async function ParametresPage() {
-  const [settings, stats, years] = await Promise.all([
+  const [settings, stats, years, inventories, clientsPros] = await Promise.all([
     getSettings(),
     getStats(),
     getAvailableYears(),
+    listInventories(20),
+    listClientsPros(),
   ]);
   const remote = isRemoteDatabase;
   const protectedAccess = authEnabled();
@@ -36,6 +39,20 @@ export default async function ParametresPage() {
         subtitle="Le stock initial sert de base à tous les calculs de stock"
       >
         <SettingsForm settings={settings} />
+      </SectionCard>
+
+      <SectionCard
+        title="Clients professionnels (B2B)"
+        subtitle="Sociétés, emails et tarifs spécifiques par produit"
+      >
+        <ClientsProsPanel clients={clientsPros} prixStandard={settings.prixStandard} />
+      </SectionCard>
+
+      <SectionCard
+        title="Inventaire physique (recalage)"
+        subtitle="Corrigez les écarts terrain sans réécrire l’historique antérieur"
+      >
+        <InventoryPanel initialInventories={inventories} defaultStock={settings.openingStock} />
       </SectionCard>
 
       <SectionCard

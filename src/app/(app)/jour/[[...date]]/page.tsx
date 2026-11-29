@@ -3,8 +3,9 @@ import type { Metadata } from 'next';
 
 import { DateNav } from '@/components/period-nav';
 import { DayForm } from '@/components/day/DayForm';
-import { getDay, getDayComputed, getSettings } from '@/lib/repo';
+import { getDay, getDayComputed, getSalesForDate, getSettings } from '@/lib/repo';
 import { zeroDay } from '@/lib/calc';
+import { defaultLotNumber } from '@/lib/db';
 import { formatDateLong, isoWeek, parseISO, todayISO, toISODate } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
@@ -31,14 +32,26 @@ export default async function JourPage({ params }: { params: Promise<Params> }) 
   const iso = resolveDate(date);
   if (!iso) notFound();
 
-  const [settings, computed, raw] = await Promise.all([
+  const [settings, computed, raw, daySales] = await Promise.all([
     getSettings(),
     getDayComputed(iso),
     getDay(iso),
+    getSalesForDate(iso),
   ]);
   const today = todayISO();
 
-  const entry = computed.entry ?? zeroDay(iso);
+  const base = computed.entry ?? zeroDay(iso);
+  const entry = {
+    ...base,
+    // Traçabilité: par défaut le lot correspond à la journée saisie, pas au lot du jour courant.
+    numeroLot: base.numeroLot || defaultLotNumber(iso),
+  };
+  const salesStockDelta = {
+    brousses: -daySales.reduce((a, s) => a + s.venteBrousses + s.consoBrousses, 0),
+    fromages: -daySales.reduce((a, s) => a + s.venteFromages + s.consoFromages, 0),
+    faisselles: -daySales.reduce((a, s) => a + s.venteFaisselles + s.consoFaisselles, 0),
+    tomes: -daySales.reduce((a, s) => a + s.venteTomes + s.consoTomes, 0),
+  };
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-3">
@@ -66,6 +79,7 @@ export default async function JourPage({ params }: { params: Promise<Params> }) 
         initialSaved={!!raw}
         updatedAt={raw?.updatedAt}
         stockBefore={computed.stockBefore}
+        salesStockDelta={salesStockDelta}
         isFuture={iso > today}
       />
     </div>

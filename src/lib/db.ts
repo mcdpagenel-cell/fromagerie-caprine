@@ -3,7 +3,20 @@ import path from 'node:path';
 
 import { createClient, type Client, type InStatement } from '@libsql/client';
 
-import type { DayEntry, PaymentMethod, SaleEntry, Settings, Stock } from './types';
+import type {
+  ClientPro,
+  ClientType,
+  DayEntry,
+  InventoryEntry,
+  PaymentMethod,
+  PriceGrid,
+  Product,
+  SaleEntry,
+  SaleLine,
+  SaleMovementType,
+  Settings,
+  Stock,
+} from './types';
 import { DEMO_OPENING_STOCK, demoStartISO, generateDemoDays } from './seed';
 import { todayISO } from './format';
 
@@ -90,16 +103,65 @@ const DDL: string[] = [
     valeur TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS ventes (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    date       TEXT NOT NULL,
-    montant    REAL NOT NULL DEFAULT 0,
-    moyen      TEXT NOT NULL DEFAULT 'especes',
-    note       TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    date             TEXT NOT NULL,
+    montant          REAL NOT NULL DEFAULT 0,
+    moyen            TEXT NOT NULL DEFAULT 'especes',
+    note             TEXT NOT NULL DEFAULT '',
+    client_type      TEXT NOT NULL DEFAULT 'particulier',
+    client_pro_id    INTEGER,
+    client_nom       TEXT NOT NULL DEFAULT '',
+    vente_brousses   REAL NOT NULL DEFAULT 0,
+    vente_fromages   REAL NOT NULL DEFAULT 0,
+    vente_faisselles REAL NOT NULL DEFAULT 0,
+    vente_tomes      REAL NOT NULL DEFAULT 0,
+    conso_brousses   REAL NOT NULL DEFAULT 0,
+    conso_fromages   REAL NOT NULL DEFAULT 0,
+    conso_faisselles REAL NOT NULL DEFAULT 0,
+    conso_tomes      REAL NOT NULL DEFAULT 0,
+    reglee           INTEGER NOT NULL DEFAULT 1,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS clients_pros (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    nom_societe    TEXT NOT NULL,
+    email          TEXT NOT NULL DEFAULT '',
+    prix_brousse   REAL NOT NULL DEFAULT 0,
+    prix_fromage   REAL NOT NULL DEFAULT 0,
+    prix_faisselle REAL NOT NULL DEFAULT 0,
+    prix_tome      REAL NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS inventaires (
+    date         TEXT PRIMARY KEY,
+    brousses     REAL NOT NULL DEFAULT 0,
+    fromages     REAL NOT NULL DEFAULT 0,
+    faisselles   REAL NOT NULL DEFAULT 0,
+    tomes        REAL NOT NULL DEFAULT 0,
+    note         TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS vente_lignes (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    vente_id       INTEGER NOT NULL,
+    type_mouvement TEXT NOT NULL DEFAULT 'vente',
+    produit        TEXT NOT NULL,
+    quantite       REAL NOT NULL DEFAULT 0,
+    prix_unitaire  REAL NOT NULL DEFAULT 0,
+    numero_lot     TEXT NOT NULL DEFAULT '',
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    FOREIGN KEY (vente_id) REFERENCES ventes(id) ON DELETE CASCADE
   )`,
   `CREATE INDEX IF NOT EXISTS idx_jours_date ON jours(date)`,
   `CREATE INDEX IF NOT EXISTS idx_ventes_date ON ventes(date)`,
+  `CREATE INDEX IF NOT EXISTS idx_inventaires_date ON inventaires(date)`,
+  `CREATE INDEX IF NOT EXISTS idx_clients_pros_nom ON clients_pros(nom_societe)`,
+  `CREATE INDEX IF NOT EXISTS idx_vente_lignes_vente ON vente_lignes(vente_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_vente_lignes_lot ON vente_lignes(numero_lot)`,
 ];
 
 /* ------------------------------------------------------------------ */
@@ -137,6 +199,7 @@ export function rowToEntry(row: Row): DayEntry {
     perteLait: num(row.perte_lait),
     deduirePertes: num(row.deduire_pertes) !== 0,
     note: typeof row.note === 'string' ? row.note : '',
+    numeroLot: typeof row.numero_lot === 'string' ? row.numero_lot : '',
     updatedAt: typeof row.updated_at === 'string' ? row.updated_at : undefined,
   };
 }
@@ -164,7 +227,72 @@ const DAY_COLUMNS = [
   'perte_lait',
   'deduire_pertes',
   'note',
+  'numero_lot',
 ] as const;
+
+async function ensureColumn(client: Client, table: string, column: string, ddl: string): Promise<void> {
+  try {
+    const info = await client.execute(`PRAGMA table_info(${table})`);
+    const exists = (info.rows as Row[]).some((r) => String(r.name) === column);
+    if (!exists) await client.execute(ddl);
+  } catch (err) {
+    console.error(`Migration ${table}.${column}`, err);
+  }
+}
+
+async function ensureMigrations(client: Client): Promise<void> {
+  const alters = [
+    ['jours', 'numero_lot', "ALTER TABLE jours ADD COLUMN numero_lot TEXT NOT NULL DEFAULT ''"],
+    ['ventes', 'client_type', "ALTER TABLE ventes ADD COLUMN client_type TEXT NOT NULL DEFAULT 'particulier'"],
+    ['ventes', 'client_pro_id', 'ALTER TABLE ventes ADD COLUMN client_pro_id INTEGER'],
+    ['ventes', 'client_nom', "ALTER TABLE ventes ADD COLUMN client_nom TEXT NOT NULL DEFAULT ''"],
+    ['ventes', 'vente_brousses', 'ALTER TABLE ventes ADD COLUMN vente_brousses REAL NOT NULL DEFAULT 0'],
+    ['ventes', 'vente_fromages', 'ALTER TABLE ventes ADD COLUMN vente_fromages REAL NOT NULL DEFAULT 0'],
+    ['ventes', 'vente_faisselles', 'ALTER TABLE ventes ADD COLUMN vente_faisselles REAL NOT NULL DEFAULT 0'],
+    ['ventes', 'vente_tomes', 'ALTER TABLE ventes ADD COLUMN vente_tomes REAL NOT NULL DEFAULT 0'],
+    ['ventes', 'conso_brousses', 'ALTER TABLE ventes ADD COLUMN conso_brousses REAL NOT NULL DEFAULT 0'],
+    ['ventes', 'conso_fromages', 'ALTER TABLE ventes ADD COLUMN conso_fromages REAL NOT NULL DEFAULT 0'],
+    ['ventes', 'conso_faisselles', 'ALTER TABLE ventes ADD COLUMN conso_faisselles REAL NOT NULL DEFAULT 0'],
+    ['ventes', 'conso_tomes', 'ALTER TABLE ventes ADD COLUMN conso_tomes REAL NOT NULL DEFAULT 0'],
+    ['ventes', 'reglee', 'ALTER TABLE ventes ADD COLUMN reglee INTEGER NOT NULL DEFAULT 1'],
+    ['ventes', 'numero_facture', 'ALTER TABLE ventes ADD COLUMN numero_facture TEXT'],
+    ['ventes', 'facture_envoyee_at', 'ALTER TABLE ventes ADD COLUMN facture_envoyee_at TEXT'],
+  ] as const;
+  for (const [table, column, ddl] of alters) {
+    await ensureColumn(client, table, column, ddl);
+  }
+  try {
+    await client.execute('CREATE INDEX IF NOT EXISTS idx_ventes_client_pro ON ventes(client_pro_id)');
+  } catch (err) {
+    console.error('Migration index idx_ventes_client_pro', err);
+  }
+  try {
+    await client.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_ventes_numero_facture ON ventes(numero_facture) WHERE numero_facture IS NOT NULL');
+  } catch (err) {
+    console.error('Migration index idx_ventes_numero_facture', err);
+  }
+  // Backfill numero_lot from date for existing rows
+  try {
+    await client.execute(
+      "UPDATE jours SET numero_lot = substr(date,9,2) || '/' || substr(date,6,2) || '/' || substr(date,1,4) WHERE numero_lot IS NULL OR numero_lot = ''",
+    );
+  } catch (err) {
+    console.error('Migration backfill numero_lot', err);
+  }
+}
+
+export function rowToClientPro(row: Row): ClientPro {
+  return {
+    id: num(row.id),
+    nomSociete: typeof row.nom_societe === 'string' ? row.nom_societe : '',
+    email: typeof row.email === 'string' ? row.email : '',
+    prixBrousse: num(row.prix_brousse),
+    prixFromage: num(row.prix_fromage),
+    prixFaisselle: num(row.prix_faisselle),
+    prixTome: num(row.prix_tome),
+    updatedAt: typeof row.updated_at === 'string' ? row.updated_at : undefined,
+  };
+}
 
 const DAY_INSERT = `INSERT INTO jours (date, ${DAY_COLUMNS.join(', ')}, created_at, updated_at)
 VALUES (?, ${DAY_COLUMNS.map(() => '?').join(', ')}, ?, ?)`;
@@ -207,6 +335,7 @@ function entryArgs(e: DayEntry): Array<string | number> {
     e.perteLait,
     e.deduirePertes ? 1 : 0,
     e.note ?? '',
+    e.numeroLot ?? '',
   ];
 }
 
@@ -237,42 +366,190 @@ export async function insertEntry(client: Client, e: DayEntry): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Lignes de vente (traçabilité lots)                                 */
+/* ------------------------------------------------------------------ */
+
+const PRODUCT_SET = new Set<Product>(['brousses', 'fromages', 'faisselles', 'tomes']);
+
+export function rowToSaleLine(row: Row): SaleLine {
+  const typeRaw = String(row.type_mouvement ?? 'vente');
+  const produitRaw = String(row.produit ?? 'brousses');
+  return {
+    id: num(row.id),
+    venteId: num(row.vente_id),
+    typeMouvement: (typeRaw === 'don' ? 'don' : 'vente') as SaleMovementType,
+    produit: (PRODUCT_SET.has(produitRaw as Product) ? produitRaw : 'brousses') as Product,
+    quantite: num(row.quantite),
+    prixUnitaire: num(row.prix_unitaire),
+    numeroLot: typeof row.numero_lot === 'string' ? row.numero_lot : '',
+  };
+}
+
+export type SaleLineRowInput = {
+  venteId: number;
+  typeMouvement: SaleMovementType;
+  produit: Product;
+  quantite: number;
+  prixUnitaire: number;
+  numeroLot: string;
+};
+
+export function saleLineInsertStatement(l: SaleLineRowInput, now = new Date().toISOString()): InStatement {
+  return {
+    sql: `INSERT INTO vente_lignes (vente_id, type_mouvement, produit, quantite, prix_unitaire, numero_lot, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [l.venteId, l.typeMouvement, l.produit, l.quantite, l.prixUnitaire, l.numeroLot, now, now],
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /*  Ventes (caisse)                                                    */
 /* ------------------------------------------------------------------ */
 
+const PAYMENT_SET = new Set(['especes', 'carte', 'virement', 'cheque', 'en_attente']);
+
 export function rowToSale(row: Row): SaleEntry {
-  const moyen: PaymentMethod = row.moyen === 'carte' ? 'carte' : 'especes';
+  const moyenRaw = String(row.moyen ?? 'especes');
+  const moyen = (PAYMENT_SET.has(moyenRaw) ? moyenRaw : 'especes') as PaymentMethod;
+  const clientType: ClientType = String(row.client_type) === 'pro' ? 'pro' : 'particulier';
+  const clientProId = row.client_pro_id == null ? null : num(row.client_pro_id);
+  const numeroFactureRaw = typeof row.numero_facture === 'string' ? row.numero_facture.trim() : '';
+  const factureEnvoyeeAtRaw = typeof row.facture_envoyee_at === 'string' ? row.facture_envoyee_at.trim() : '';
   return {
     id: num(row.id),
     date: String(row.date),
     montant: num(row.montant),
     moyen,
     note: typeof row.note === 'string' ? row.note : '',
+    clientType,
+    clientProId: clientType === 'pro' && (clientProId ?? 0) > 0 ? clientProId : null,
+    clientNom: typeof row.client_nom === 'string' ? row.client_nom : '',
+    venteBrousses: num(row.vente_brousses),
+    venteFromages: num(row.vente_fromages),
+    venteFaisselles: num(row.vente_faisselles),
+    venteTomes: num(row.vente_tomes),
+    consoBrousses: num(row.conso_brousses),
+    consoFromages: num(row.conso_fromages),
+    consoFaisselles: num(row.conso_faisselles),
+    consoTomes: num(row.conso_tomes),
+    reglee: num(row.reglee) !== 0,
+    numeroFacture: numeroFactureRaw || null,
+    factureEnvoyeeAt: factureEnvoyeeAtRaw || null,
     updatedAt: typeof row.updated_at === 'string' ? row.updated_at : undefined,
   };
 }
 
-export function saleInsertStatement(
-  s: { date: string; montant: number; moyen: PaymentMethod; note: string },
-  now = new Date().toISOString(),
-): InStatement {
+export type SaleRowInput = {
+  date: string;
+  montant: number;
+  moyen: PaymentMethod;
+  note: string;
+  clientType: ClientType;
+  clientProId: number | null;
+  clientNom: string;
+  venteBrousses: number;
+  venteFromages: number;
+  venteFaisselles: number;
+  venteTomes: number;
+  consoBrousses: number;
+  consoFromages: number;
+  consoFaisselles: number;
+  consoTomes: number;
+  reglee: boolean;
+  numeroFacture?: string | null;
+  factureEnvoyeeAt?: string | null;
+};
+
+function saleArgs(s: SaleRowInput): Array<string | number | null> {
+  return [
+    s.date,
+    s.montant,
+    s.moyen,
+    s.note,
+    s.clientType,
+    s.clientProId,
+    s.clientNom,
+    s.venteBrousses,
+    s.venteFromages,
+    s.venteFaisselles,
+    s.venteTomes,
+    s.consoBrousses,
+    s.consoFromages,
+    s.consoFaisselles,
+    s.consoTomes,
+    s.reglee ? 1 : 0,
+    s.numeroFacture ?? null,
+    s.factureEnvoyeeAt ?? null,
+  ];
+}
+
+export function saleInsertStatement(s: SaleRowInput, now = new Date().toISOString()): InStatement {
   return {
-    sql: `INSERT INTO ventes (date, montant, moyen, note, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?)`,
-    args: [s.date, s.montant, s.moyen, s.note, now, now],
+    sql: `INSERT INTO ventes (
+            date, montant, moyen, note, client_type, client_pro_id, client_nom,
+            vente_brousses, vente_fromages, vente_faisselles, vente_tomes,
+            conso_brousses, conso_fromages, conso_faisselles, conso_tomes,
+            reglee, numero_facture, facture_envoyee_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [...saleArgs(s), now, now],
   };
 }
 
 export function saleUpdateStatement(
   id: number,
-  s: { date: string; montant: number; moyen: PaymentMethod; note: string },
+  s: SaleRowInput,
   now = new Date().toISOString(),
 ): InStatement {
   return {
     sql: `UPDATE ventes
-          SET date = ?, montant = ?, moyen = ?, note = ?, updated_at = ?
+          SET date = ?, montant = ?, moyen = ?, note = ?, client_type = ?, client_pro_id = ?, client_nom = ?,
+              vente_brousses = ?, vente_fromages = ?, vente_faisselles = ?, vente_tomes = ?,
+              conso_brousses = ?, conso_fromages = ?, conso_faisselles = ?, conso_tomes = ?,
+              reglee = ?, numero_facture = ?, facture_envoyee_at = ?, updated_at = ?
           WHERE id = ?`,
-    args: [s.date, s.montant, s.moyen, s.note, now, id],
+    args: [...saleArgs(s), now, id],
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Inventaires physiques                                              */
+/* ------------------------------------------------------------------ */
+
+export function rowToInventory(row: Row): InventoryEntry {
+  return {
+    date: String(row.date),
+    stock: {
+      brousses: num(row.brousses),
+      fromages: num(row.fromages),
+      faisselles: num(row.faisselles),
+      tomes: num(row.tomes),
+    },
+    note: typeof row.note === 'string' ? row.note : '',
+    updatedAt: typeof row.updated_at === 'string' ? row.updated_at : undefined,
+  };
+}
+
+export function inventoryStatement(inv: InventoryEntry, now = new Date().toISOString()): InStatement {
+  return {
+    sql: `INSERT INTO inventaires (date, brousses, fromages, faisselles, tomes, note, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(date) DO UPDATE SET
+            brousses = excluded.brousses,
+            fromages = excluded.fromages,
+            faisselles = excluded.faisselles,
+            tomes = excluded.tomes,
+            note = excluded.note,
+            updated_at = excluded.updated_at`,
+    args: [
+      inv.date,
+      inv.stock.brousses,
+      inv.stock.fromages,
+      inv.stock.faisselles,
+      inv.stock.tomes,
+      inv.note,
+      now,
+      now,
+    ],
   };
 }
 
@@ -280,11 +557,29 @@ export function saleUpdateStatement(
 /*  Réglages                                                           */
 /* ------------------------------------------------------------------ */
 
+export const DEFAULT_PRICE_GRID: PriceGrid = {
+  brousses: 0,
+  fromages: 0,
+  faisselles: 0,
+  tomes: 0,
+};
+
+export function defaultLotNumber(date = todayISO()): string {
+  const [y, m, d] = date.split('-');
+  if (!y || !m || !d) return date;
+  return `${d}/${m}/${y}`;
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   farmName: 'Fromagerie Caprine',
   tagline: 'Élevage & transformation fromagère',
   openingDate: todayISO(),
   openingStock: { brousses: 0, fromages: 0, faisselles: 0, tomes: 0 },
+  prixStandard: { ...DEFAULT_PRICE_GRID },
+  numeroLot: defaultLotNumber(),
+  siret: '',
+  adresse: '',
+  tvaMention: 'TVA non applicable, art. 293 B du CGI',
 };
 
 export async function readSettings(client?: Client): Promise<Settings> {
@@ -299,16 +594,27 @@ export async function readSettings(client?: Client): Promise<Settings> {
     const parsed = Number(v);
     return Number.isFinite(parsed) ? parsed : fallback;
   };
+  const openingDate = map.get('opening_date') ?? DEFAULT_SETTINGS.openingDate;
   return {
     farmName: map.get('farm_name') ?? DEFAULT_SETTINGS.farmName,
     tagline: map.get('tagline') ?? DEFAULT_SETTINGS.tagline,
-    openingDate: map.get('opening_date') ?? DEFAULT_SETTINGS.openingDate,
+    openingDate,
     openingStock: {
       brousses: n('opening_brousses'),
       fromages: n('opening_fromages'),
       faisselles: n('opening_faisselles'),
       tomes: n('opening_tomes'),
     },
+    prixStandard: {
+      brousses: n('prix_brousse'),
+      fromages: n('prix_fromage'),
+      faisselles: n('prix_faisselle'),
+      tomes: n('prix_tome'),
+    },
+    numeroLot: map.get('numero_lot') ?? defaultLotNumber(openingDate),
+    siret: map.get('siret') ?? DEFAULT_SETTINGS.siret,
+    adresse: map.get('adresse') ?? DEFAULT_SETTINGS.adresse,
+    tvaMention: map.get('tva_mention') ?? DEFAULT_SETTINGS.tvaMention,
   };
 }
 
@@ -350,6 +656,14 @@ export function defaultSettingStatements(
   return [
     settingStatement('farm_name', DEFAULT_SETTINGS.farmName),
     settingStatement('tagline', DEFAULT_SETTINGS.tagline),
+    settingStatement('prix_brousse', '0'),
+    settingStatement('prix_fromage', '0'),
+    settingStatement('prix_faisselle', '0'),
+    settingStatement('prix_tome', '0'),
+    settingStatement('numero_lot', defaultLotNumber(openingDate)),
+    settingStatement('siret', DEFAULT_SETTINGS.siret),
+    settingStatement('adresse', DEFAULT_SETTINGS.adresse),
+    settingStatement('tva_mention', DEFAULT_SETTINGS.tvaMention),
     ...openingStockStatements(openingDate, stock),
   ];
 }
@@ -368,6 +682,7 @@ async function initialize(client: Client): Promise<void> {
   }
 
   await client.batch(DDL, 'write');
+  await ensureMigrations(client);
 
   const daysCount = await client.execute('SELECT COUNT(*) AS n FROM jours');
   const settingsCount = await client.execute('SELECT COUNT(*) AS n FROM reglages');

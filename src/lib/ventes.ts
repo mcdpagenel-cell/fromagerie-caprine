@@ -27,13 +27,13 @@ export function resolvePeriode(segments?: string[]): Periode | null {
   if (m) {
     const year = Number(m[1]);
     const month = Number(m[2]);
-    if (year < 2000 || year > 2100 || month < 1 || month > 12) return null;
+    if (year < 2000 || month < 1 || month > 12) return null;
     return { kind: 'mois', year, month };
   }
 
   if (/^\d{4}$/.test(raw)) {
     const year = Number(raw);
-    return year >= 2000 && year <= 2100 ? { kind: 'annee', year } : null;
+    return year >= 2000 ? { kind: 'annee', year } : null;
   }
 
   return null;
